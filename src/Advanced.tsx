@@ -1,11 +1,20 @@
-import { useState } from "react";
-import { openWebsite, showInExplorer } from "./api";
+import { useState, type CSSProperties } from "react";
+import { launchGame, openWebsite, showInExplorer } from "./api";
 import backdrop from "./assets/backdrop.jpg";
+import logo from "./assets/logo.png";
 import { LOADER_ABOUT, LOADER_HOME, counts, modStatus, modsStartedBy } from "./derive";
 import { Icon, type IconName } from "./icons";
 import { shortVersion } from "./modlist";
+import { DEFAULT_LOOK, type FixIconId, type HomeLook, type TitleTracking } from "./StyleLab";
 import { KIND_LABEL, MOD_LOADER_LABEL, type Finding, type Loader, type ModLoader, type Report } from "./types";
-import { Brand, Chip } from "./ui";
+import { Chip } from "./ui";
+
+const TRACKING_EM: Record<TitleTracking, string> = {
+  tight: "-0.02em",
+  normal: "0.01em",
+  wide: "0.08em",
+  epic: "0.18em",
+};
 
 export type AdvancedPage = "mods" | "loaders" | "fixes" | "backups" | "settings";
 export const ADVANCED_PAGES: AdvancedPage[] = ["mods", "loaders", "fixes", "backups", "settings"];
@@ -23,6 +32,9 @@ export function Advanced(props: {
   dir: string;
   page: AdvancedPage;
   busy: boolean;
+  look?: HomeLook;
+  onPlay?: () => Promise<void>;
+  onError: (message: string) => void;
   onPage: (p: AdvancedPage) => void;
   onBack: () => void;
   onChangeFolder: () => void;
@@ -30,30 +42,70 @@ export function Advanced(props: {
   onFix: (finding: Finding) => Promise<void>;
   onFixAll: () => Promise<void>;
 }) {
-  const { report, page, onPage } = props;
+  const { report, page, onPage, onPlay, onError } = props;
+  const [starting, setStarting] = useState(false);
+  const look = props.look ?? DEFAULT_LOOK;
   const problems = counts(report).problems;
 
+  const play = async () => {
+    setStarting(true);
+    try {
+      await (onPlay ? onPlay() : launchGame());
+    } catch (e) {
+      onError(String(e));
+    }
+    window.setTimeout(() => setStarting(false), 6000);
+  };
+  const isGrad = look.titleColor.startsWith("gradient-");
+  const titleStyle: CSSProperties = {
+    fontFamily: look.titleFont,
+    fontSize: `${look.advTitleSize}px`,
+    letterSpacing: TRACKING_EM[look.titleTracking],
+    textTransform: look.titleUppercase ? "uppercase" : undefined,
+    color: isGrad ? undefined : look.titleColor,
+  };
+  const subStyle: CSSProperties = {
+    color: look.subtitleColor,
+    fontSize: `${look.advSubSize}px`,
+  };
+
   return (
-    <div className="advanced">
-      <header className="band" style={{ backgroundImage: `url(${backdrop})` }} data-tauri-drag-region>
-        <Brand />
+    <div className="advanced" style={{ gridTemplateRows: `${look.advBandHeight}px 1fr` }}>
+      <header className={"band adv-" + look.advLayout} style={{ backgroundImage: `url(${backdrop})` }} data-tauri-drag-region>
+        <div className="band-brand">
+          <img src={logo} alt="" width={look.advLogoSize} height={look.advLogoSize} />
+          <div className="band-copy">
+            <span className={"hero-title-text" + (isGrad ? " " + look.titleColor : "")} style={titleStyle}>
+              Shroudling
+            </span>
+            {look.advShowSub && look.subtitleText.trim() && (
+              <p className={"home-subtitle style-" + look.subtitleStyle} style={subStyle}>
+                {look.subtitleText}
+              </p>
+            )}
+          </div>
+        </div>
       </header>
       <nav className="side">
         <button className="nav-item back" onClick={props.onBack}>
-          <Icon name="back" /> Back to Play
+          <Icon name="back" /> Back to home
         </button>
         {NAV.map((n) => (
           <button key={n.page} className={"nav-item" + (page === n.page ? " active" : "")} onClick={() => onPage(n.page)}>
-            <Icon name={n.icon} />
+            <Icon name={n.page === "fixes" ? look.fixIcon : n.icon} />
             <span className="nav-label">{n.label}</span>
             {n.page === "fixes" && problems > 0 && <span className="badge">{problems}</span>}
           </button>
         ))}
+        <button className="primary side-play" onClick={play} disabled={starting || report.gameRunning}>
+          <Icon name={look.playIcon === "enshrouded" ? "enshrouded" : "play"} />
+          {report.gameRunning ? "Playing" : starting ? "Starting" : "Play"}
+        </button>
       </nav>
       <main className="page" key={page}>
         {page === "mods" && <ModsPage report={report} dir={props.dir} />}
         {page === "loaders" && <LoadersPage report={report} />}
-        {page === "fixes" && <FixesPage findings={report.findings} onFix={props.onFix} onFixAll={props.onFixAll} />}
+        {page === "fixes" && <FixesPage findings={report.findings} fixIcon={look.fixIcon} onFix={props.onFix} onFixAll={props.onFixAll} />}
         {page === "backups" && <BackupsPage />}
         {page === "settings" && <SettingsPage {...props} />}
       </main>
@@ -236,10 +288,11 @@ const FINDING_ICON = { problem: "x", warning: "alert", info: "info" } as const;
 
 function FixesPage(props: {
   findings: Finding[];
+  fixIcon: FixIconId;
   onFix: (finding: Finding) => Promise<void>;
   onFixAll: () => Promise<void>;
 }) {
-  const { findings, onFix, onFixAll } = props;
+  const { findings, fixIcon, onFix, onFixAll } = props;
   const [fixing, setFixing] = useState<string | "all" | null>(null);
 
   const runOne = async (f: Finding) => {
@@ -267,7 +320,7 @@ function FixesPage(props: {
         <h1>Fixes</h1>
         {findings.length > 0 && (
           <button className="primary" onClick={runAll} disabled={fixing !== null}>
-            <Icon name={fixing === "all" ? "refresh" : "fixes"} className={fixing === "all" ? "spin" : ""} />
+            <Icon name={fixing === "all" ? "refresh" : fixIcon} className={fixing === "all" ? "spin" : ""} />
             {fixing === "all" ? "Fixing…" : "Fix all"}
           </button>
         )}
@@ -301,7 +354,7 @@ function FixesPage(props: {
                       </>
                     ) : (
                       <>
-                        <Icon name="fixes" /> Fix
+                        <Icon name={fixIcon} /> Fix
                       </>
                     )}
                   </span>

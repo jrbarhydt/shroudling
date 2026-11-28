@@ -8,9 +8,11 @@ import { Icon } from "./icons";
 import logo from "./assets/logo.png";
 import { applyMockFix, getMockPreset, MOCK_PRESETS, SAMPLE_FRIEND_LIST, type MockPresetId } from "./mock";
 import { HEADER } from "./modlist";
+import { DEFAULT_LOOK, getAccentDown, getPalette, StyleStudio, type HomeLook } from "./StyleLab";
 import type { Finding, Report } from "./types";
 import { TitleBar } from "./ui";
 import "@fontsource-variable/inter";
+import "@fontsource-variable/syne";
 import "./App.css";
 
 const SAVED_DIR = "shroudling.gameDir";
@@ -51,6 +53,9 @@ export default function App() {
   const [found, setFound] = useState<string[] | null>(null);
   const [modal, setModal] = useState<Modal>(window.location.hash === "#share" ? { kind: "share" } : null);
   const [mockId, setMockId] = useState<MockPresetId | null>(null);
+  const [failFixes, setFailFixes] = useState(false);
+  const [look, setLook] = useState<HomeLook>(DEFAULT_LOOK);
+  const [labOpen, setLabOpen] = useState(false);
   const scanning = useRef(false);
 
   const setView = (v: View) => {
@@ -129,6 +134,28 @@ export default function App() {
     return () => window.removeEventListener("focus", again);
   }, [dir, mockId, load]);
 
+  // Sync Style Studio theme variables across Home, Advanced, and Dialogs.
+  useEffect(() => {
+    if (!IS_DEV) return;
+    const root = document.documentElement;
+    const s = root.style;
+    const p = getPalette(look.palette);
+    s.setProperty("--night", p.night);
+    s.setProperty("--panel", p.panel);
+    s.setProperty("--raised", p.raised);
+    s.setProperty("--line", p.line);
+    s.setProperty("--ember", look.accentColor);
+    s.setProperty("--ember-down", getAccentDown(look.accentColor));
+    s.setProperty("--mist", look.mutedColor);
+    s.setProperty("--heading-font", look.headingFont === "display" ? "var(--font-display)" : "var(--font-body)");
+    s.setProperty("--heading-color", look.headingColor);
+    s.setProperty("--card-heading-font", look.cardHeadingFont === "display" ? "var(--font-display)" : "var(--font-body)");
+    s.setProperty("--card-heading-color", look.cardHeadingColor);
+    s.setProperty("--radius", `${look.radius}px`);
+    root.dataset.borders = look.surfaceBorder;
+    root.dataset.density = look.density;
+  }, [look]);
+
   // Ctrl+V anywhere on Home with a mod list in the clipboard opens it straight away.
   useEffect(() => {
     if (view !== "home" || modal) return;
@@ -172,13 +199,18 @@ export default function App() {
     setReport((prev) => (prev ? applyMockFix(prev, [finding.code]) : prev));
   };
 
-  const fixAll = async () => {
+  const fixAll = async (): Promise<boolean> => {
     if (!mockId) {
       setError("Automatic fixes aren't wired to the game folder yet.");
-      return;
+      return false;
     }
     await new Promise((r) => window.setTimeout(r, 500));
+    if (failFixes) {
+      setError("Could not fix Vortex symlinks automatically. Open Fixes to review.");
+      return false;
+    }
     setReport((prev) => (prev ? applyMockFix(prev, prev.findings.map((f) => f.code)) : prev));
+    return true;
   };
 
   const closeModal = useCallback(() => setModal(null), []);
@@ -188,9 +220,18 @@ export default function App() {
     setModal({ kind: "paste", text: SAMPLE_FRIEND_LIST });
   };
 
+  const openStyleStudio = () => {
+    if (!report) applyMock("showcase");
+    setLabOpen((o) => !o);
+  };
+
   const devDock = IS_DEV ? (
     <DevDock
       mockId={mockId}
+      failFixes={failFixes}
+      onToggleFailFixes={() => setFailFixes((f) => !f)}
+      labOpen={labOpen}
+      onToggleLab={openStyleStudio}
       onPreset={applyMock}
       onLive={inApp ? () => { setMockId(null); setReport(null); setDir(null); findGame().then((d) => { setFound(d); if (d.length === 1) load(d[0]); }); } : undefined}
       onSampleCompare={openSampleCompare}
@@ -220,7 +261,9 @@ export default function App() {
       {view === "home" ? (
         <Home
           report={report}
+          look={IS_DEV ? look : undefined}
           onPlay={mockId ? playMock : undefined}
+          onFixAll={fixAll}
           onAdvanced={(page) => setView(page ?? lastPage)}
           onShare={() => setModal({ kind: "share" })}
           onPaste={() => setModal({ kind: "paste", text: null })}
@@ -232,12 +275,15 @@ export default function App() {
           dir={dir}
           page={view}
           busy={busy}
+          look={IS_DEV ? look : undefined}
+          onPlay={mockId ? playMock : undefined}
+          onError={setError}
           onPage={setView}
           onBack={() => setView("home")}
           onChangeFolder={choose}
           onRescan={rescan}
           onFix={fixOne}
-          onFixAll={fixAll}
+          onFixAll={async () => { await fixAll(); }}
         />
       )}
 
@@ -253,6 +299,7 @@ export default function App() {
 
       {modal?.kind === "share" && <ShareDialog report={report} onClose={closeModal} />}
       {modal?.kind === "paste" && <PasteDialog report={report} initial={modal.text} onClose={closeModal} />}
+      {IS_DEV && <StyleStudio open={labOpen} look={look} onChange={setLook} onClose={() => setLabOpen(false)} />}
       {devDock}
     </>
   );
@@ -260,6 +307,10 @@ export default function App() {
 
 function DevDock(props: {
   mockId: MockPresetId | null;
+  failFixes: boolean;
+  onToggleFailFixes: () => void;
+  labOpen: boolean;
+  onToggleLab: () => void;
   onPreset: (id: MockPresetId) => void;
   onLive?: () => void;
   onSampleCompare: () => void;
@@ -318,13 +369,25 @@ function DevDock(props: {
           <div className="dev-actions">
             <button className="soft" onClick={props.onSampleCompare}>Compare dialog</button>
             <button className="soft" onClick={props.onSampleError}>Error toast</button>
+            <button className={"soft" + (props.failFixes ? " dev-toggle-on" : "")} onClick={props.onToggleFailFixes}>
+              {props.failFixes ? "Fix fails: ON" : "Fix fails: OFF"}
+            </button>
           </div>
           <span className="dev-foot">Dev-only · Ctrl+Shift+D hides</span>
         </div>
       )}
-      <button className="dev-pill" onClick={() => setOpen((o) => !o)} title="Switch mock UI scenarios (Ctrl+Shift+D to hide)">
-        DEV · {active}
-      </button>
+      <div className="dev-pills">
+        <button
+          className={"dev-pill" + (props.labOpen ? " on" : "")}
+          onClick={props.onToggleLab}
+          title="Open Style Studio to explore fonts, colors, placements, and buttons"
+        >
+          Style Studio
+        </button>
+        <button className="dev-pill" onClick={() => setOpen((o) => !o)} title="Switch mock UI scenarios (Ctrl+Shift+D to hide)">
+          DEV · {active}
+        </button>
+      </div>
     </div>
   );
 }
@@ -340,9 +403,13 @@ function Welcome(props: {
   return (
     <div className="home welcome" style={{ backgroundImage: `url(${backdrop})` }}>
       <main className="home-center">
-        <img src={logo} alt="" width={128} height={128} />
-        <h1>Shroudling</h1>
-        <p className="status">Mods for Enshrouded, without the mess.</p>
+        <div className="home-hero place-hero-inline">
+          <img src={logo} alt="" width={76} height={76} />
+          <div className="home-hero-copy">
+            <h1>Shroudling</h1>
+            <p className="home-subtitle">Mods for Enshrouded, without the mess</p>
+          </div>
+        </div>
         {busy && <p className="status">Looking at your game folder…</p>}
         {!busy && found && found.length > 1 && (
           <div className="found">
