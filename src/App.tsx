@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { findGame, pickFolder, scanGame } from "./api";
+import { findGame, inApp, pickFolder, scanGame } from "./api";
 import { ADVANCED_PAGES, Advanced, type AdvancedPage } from "./Advanced";
 import backdrop from "./assets/backdrop.jpg";
 import { PasteDialog, ShareDialog } from "./Dialogs";
 import { Home } from "./Home";
 import { Icon } from "./icons";
 import logo from "./assets/logo.png";
+import { applyMockFix, getMockPreset, MOCK_PRESETS, SAMPLE_FRIEND_LIST, type MockPresetId } from "./mock";
 import { HEADER } from "./modlist";
-import type { Report } from "./types";
+import type { Finding, Report } from "./types";
+import { TitleBar } from "./ui";
 import "@fontsource-variable/inter";
 import "./App.css";
 
 const SAVED_DIR = "shroudling.gameDir";
+const IS_DEV = import.meta.env.DEV;
 
 function savedDir(): string | null {
   try {
@@ -47,6 +50,7 @@ export default function App() {
   const [lastPage, setLastPage] = useState<AdvancedPage>("mods");
   const [found, setFound] = useState<string[] | null>(null);
   const [modal, setModal] = useState<Modal>(window.location.hash === "#share" ? { kind: "share" } : null);
+  const [mockId, setMockId] = useState<MockPresetId | null>(null);
   const scanning = useRef(false);
 
   const setView = (v: View) => {
@@ -55,8 +59,23 @@ export default function App() {
     history.replaceState(null, "", v === "home" ? window.location.pathname : "#" + v);
   };
 
-  const load = useCallback(async (target: string, quiet = false) => {
-    if (scanning.current) return;
+  const applyMock = useCallback((id: MockPresetId) => {
+    const preset = getMockPreset(id);
+    setMockId(id);
+    setError(null);
+    setBusy(false);
+    if (preset.report) {
+      setReport(preset.report);
+      setDir(preset.report.gameDir);
+    } else {
+      setReport(null);
+      setDir(null);
+      setFound(preset.found ?? []);
+    }
+  }, []);
+
+  const load = useCallback(async (target: string, quiet = false): Promise<boolean> => {
+    if (scanning.current) return false;
     scanning.current = true;
     if (!quiet) setBusy(true);
     try {
@@ -65,33 +84,50 @@ export default function App() {
       setDir(target);
       saveDir(target);
       setError(null);
+      return true;
     } catch (e) {
       if (!quiet) setError(String(e));
+      return false;
     } finally {
       scanning.current = false;
       setBusy(false);
     }
   }, []);
 
-  useEffect(() => {
+  const detectReal = useCallback(async () => {
+    setMockId(null);
     const remembered = savedDir();
     if (remembered) {
-      load(remembered);
+      const ok = await load(remembered);
+      if (ok) return;
+    }
+    const dirs = await findGame();
+    if (dirs.length === 1) {
+      await load(dirs[0]);
+    } else if (dirs.length === 0 && IS_DEV) {
+      applyMock("showcase");
+    } else {
+      setReport(null);
+      setDir(null);
+      setFound(dirs);
+    }
+  }, [applyMock, load]);
+
+  useEffect(() => {
+    if (!inApp && IS_DEV) {
+      applyMock(window.location.hash === "#welcome" ? "welcome-none" : "showcase");
       return;
     }
-    findGame().then((dirs) => {
-      setFound(dirs);
-      if (dirs.length === 1) load(dirs[0]);
-    });
-  }, [load]);
+    detectReal();
+  }, [applyMock, detectReal]);
 
   // Look again whenever the user comes back to the window, so it never shows stale facts.
   useEffect(() => {
-    if (!dir) return;
+    if (!dir || mockId) return;
     const again = () => load(dir, true);
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
-  }, [dir, load]);
+  }, [dir, mockId, load]);
 
   // Ctrl+V anywhere on Home with a mod list in the clipboard opens it straight away.
   useEffect(() => {
@@ -105,21 +141,86 @@ export default function App() {
   }, [view, modal]);
 
   const choose = async () => {
+    if (mockId) {
+      applyMock("showcase");
+      return;
+    }
     const picked = await pickFolder();
     if (picked) load(picked);
   };
 
+  const rescan = () => {
+    if (mockId) {
+      setBusy(true);
+      window.setTimeout(() => setBusy(false), 450);
+      return;
+    }
+    if (dir) load(dir);
+  };
+
+  const playMock = async () => {
+    await new Promise((r) => window.setTimeout(r, 700));
+    setReport((prev) => (prev ? { ...prev, gameRunning: true } : prev));
+  };
+
+  const fixOne = async (finding: Finding) => {
+    if (!mockId) {
+      setError("Automatic fixes aren't wired to the game folder yet.");
+      return;
+    }
+    await new Promise((r) => window.setTimeout(r, 350));
+    setReport((prev) => (prev ? applyMockFix(prev, [finding.code]) : prev));
+  };
+
+  const fixAll = async () => {
+    if (!mockId) {
+      setError("Automatic fixes aren't wired to the game folder yet.");
+      return;
+    }
+    await new Promise((r) => window.setTimeout(r, 500));
+    setReport((prev) => (prev ? applyMockFix(prev, prev.findings.map((f) => f.code)) : prev));
+  };
+
   const closeModal = useCallback(() => setModal(null), []);
 
+  const openSampleCompare = () => {
+    if (!report) applyMock("showcase");
+    setModal({ kind: "paste", text: SAMPLE_FRIEND_LIST });
+  };
+
+  const devDock = IS_DEV ? (
+    <DevDock
+      mockId={mockId}
+      onPreset={applyMock}
+      onLive={inApp ? () => { setMockId(null); setReport(null); setDir(null); findGame().then((d) => { setFound(d); if (d.length === 1) load(d[0]); }); } : undefined}
+      onSampleCompare={openSampleCompare}
+      onSampleError={() => setError("Could not read mods\\broken-mod: Access is denied (mock error).")}
+    />
+  ) : null;
+
   if (!report || !dir) {
-    return <Welcome found={found} busy={busy} error={error} onPick={choose} onUse={(d) => load(d)} />;
+    return (
+      <>
+        <TitleBar />
+        <Welcome
+          found={found}
+          busy={busy}
+          error={error}
+          onPick={choose}
+          onUse={(d) => (mockId ? applyMock("showcase") : load(d))}
+        />
+        {devDock}
+      </>
+    );
   }
 
   return (
     <>
+      <TitleBar />
       {view === "home" ? (
         <Home
           report={report}
+          onPlay={mockId ? playMock : undefined}
           onAdvanced={(page) => setView(page ?? lastPage)}
           onShare={() => setModal({ kind: "share" })}
           onPaste={() => setModal({ kind: "paste", text: null })}
@@ -134,7 +235,9 @@ export default function App() {
           onPage={setView}
           onBack={() => setView("home")}
           onChangeFolder={choose}
-          onRescan={() => load(dir)}
+          onRescan={rescan}
+          onFix={fixOne}
+          onFixAll={fixAll}
         />
       )}
 
@@ -150,7 +253,79 @@ export default function App() {
 
       {modal?.kind === "share" && <ShareDialog report={report} onClose={closeModal} />}
       {modal?.kind === "paste" && <PasteDialog report={report} initial={modal.text} onClose={closeModal} />}
+      {devDock}
     </>
+  );
+}
+
+function DevDock(props: {
+  mockId: MockPresetId | null;
+  onPreset: (id: MockPresetId) => void;
+  onLive?: () => void;
+  onSampleCompare: () => void;
+  onSampleError: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        setHidden((h) => !h);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (hidden) return null;
+  const active = props.mockId ? getMockPreset(props.mockId).label : "Live";
+
+  return (
+    <div className="dev-dock">
+      {open && (
+        <div className="dev-panel" role="region" aria-label="Mock data switcher">
+          <div className="dev-head">
+            <span>Mock data</span>
+            <button className="icon-button" onClick={() => setOpen(false)} aria-label="Close mock switcher">
+              <Icon name="close" />
+            </button>
+          </div>
+          <div className="dev-list">
+            {MOCK_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                className={"dev-item" + (props.mockId === p.id ? " on" : "")}
+                title={p.hint}
+                onClick={() => props.onPreset(p.id)}
+              >
+                <span>{p.label}</span>
+                {props.mockId === p.id && <Icon name="check" />}
+              </button>
+            ))}
+            {props.onLive && (
+              <button
+                className={"dev-item" + (props.mockId === null ? " on" : "")}
+                title="Scan the real filesystem via Rust"
+                onClick={props.onLive}
+              >
+                <span>Live (real disk)</span>
+                {props.mockId === null && <Icon name="check" />}
+              </button>
+            )}
+          </div>
+          <div className="dev-actions">
+            <button className="soft" onClick={props.onSampleCompare}>Compare dialog</button>
+            <button className="soft" onClick={props.onSampleError}>Error toast</button>
+          </div>
+          <span className="dev-foot">Dev-only · Ctrl+Shift+D hides</span>
+        </div>
+      )}
+      <button className="dev-pill" onClick={() => setOpen((o) => !o)} title="Switch mock UI scenarios (Ctrl+Shift+D to hide)">
+        DEV · {active}
+      </button>
+    </div>
   );
 }
 

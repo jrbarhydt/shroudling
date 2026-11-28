@@ -27,13 +27,15 @@ export function Advanced(props: {
   onBack: () => void;
   onChangeFolder: () => void;
   onRescan: () => void;
+  onFix: (finding: Finding) => Promise<void>;
+  onFixAll: () => Promise<void>;
 }) {
   const { report, page, onPage } = props;
   const problems = counts(report).problems;
 
   return (
     <div className="advanced">
-      <header className="band" style={{ backgroundImage: `url(${backdrop})` }}>
+      <header className="band" style={{ backgroundImage: `url(${backdrop})` }} data-tauri-drag-region>
         <Brand />
       </header>
       <nav className="side">
@@ -51,7 +53,7 @@ export function Advanced(props: {
       <main className="page" key={page}>
         {page === "mods" && <ModsPage report={report} dir={props.dir} />}
         {page === "loaders" && <LoadersPage report={report} />}
-        {page === "fixes" && <FixesPage findings={report.findings} />}
+        {page === "fixes" && <FixesPage findings={report.findings} onFix={props.onFix} onFixAll={props.onFixAll} />}
         {page === "backups" && <BackupsPage />}
         {page === "settings" && <SettingsPage {...props} />}
       </main>
@@ -232,27 +234,80 @@ function LoaderCard({ l, mods }: { l: Loader; mods: number }) {
 
 const FINDING_ICON = { problem: "x", warning: "alert", info: "info" } as const;
 
-function FixesPage({ findings }: { findings: Finding[] }) {
+function FixesPage(props: {
+  findings: Finding[];
+  onFix: (finding: Finding) => Promise<void>;
+  onFixAll: () => Promise<void>;
+}) {
+  const { findings, onFix, onFixAll } = props;
+  const [fixing, setFixing] = useState<string | "all" | null>(null);
+
+  const runOne = async (f: Finding) => {
+    const key = f.code + f.title;
+    setFixing(key);
+    try {
+      await onFix(f);
+    } finally {
+      setFixing(null);
+    }
+  };
+
+  const runAll = async () => {
+    setFixing("all");
+    try {
+      await onFixAll();
+    } finally {
+      setFixing(null);
+    }
+  };
+
   return (
     <>
       <div className="page-head">
         <h1>Fixes</h1>
+        {findings.length > 0 && (
+          <button className="primary" onClick={runAll} disabled={fixing !== null}>
+            <Icon name={fixing === "all" ? "refresh" : "fixes"} className={fixing === "all" ? "spin" : ""} />
+            {fixing === "all" ? "Fixing…" : "Fix all"}
+          </button>
+        )}
       </div>
       {findings.length === 0 ? (
         <p className="empty">Nothing to fix. Your loaders and mods look right.</p>
       ) : (
         <>
-          <p className="lede">Shroudling found these. Fixing them for you comes in a later version.</p>
+          <p className="lede">Click an item to fix it individually, or fix everything at once.</p>
           <div className="findings">
-            {findings.map((f) => (
-              <div key={f.code + f.title} className={"finding " + f.level}>
-                <Icon name={FINDING_ICON[f.level]} />
-                <div>
-                  <div className="finding-title">{f.title}</div>
-                  <p className="muted">{f.detail}</p>
-                </div>
-              </div>
-            ))}
+            {findings.map((f) => {
+              const key = f.code + f.title;
+              const busy = fixing === "all" || fixing === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={"finding " + f.level}
+                  onClick={() => runOne(f)}
+                  disabled={fixing !== null}
+                >
+                  <Icon name={FINDING_ICON[f.level]} />
+                  <div className="finding-body">
+                    <div className="finding-title">{f.title}</div>
+                    <p className="muted">{f.detail}</p>
+                  </div>
+                  <span className="finding-action">
+                    {busy ? (
+                      <>
+                        <Icon name="refresh" className="spin" /> Fixing…
+                      </>
+                    ) : (
+                      <>
+                        <Icon name="fixes" /> Fix
+                      </>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </>
       )}

@@ -21,6 +21,9 @@ const PATHS = {
   x: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM9 9l6 6M15 9l-6 6",
   info: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v5M12 7.5v.01",
   close: "M6 6l12 12M18 6L6 18",
+  winMin: "M6 12h12",
+  winMax: "M6.5 6.5h11v11h-11z",
+  winRestore: "M8.5 8.5h9v9h-9zM6.5 14.5v-8h8",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
 } as const;
 

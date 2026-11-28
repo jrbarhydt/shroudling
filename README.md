@@ -25,16 +25,48 @@ Version 0.1 only looks. It does not change your game folder.
 
 Loaders are always downloaded from their official GitHub releases. Shroudling does not bundle them.
 
-## Building
+## Install & Run (from source)
 
-You need Node 22, Rust, and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for Windows.
+### 1. Install prerequisites (Windows)
 
+Run these in PowerShell, then **close and reopen PowerShell** so the new tools are on your `PATH`:
+
+```powershell
+winget install --id Git.Git --source winget
+winget install --id OpenJS.NodeJS.LTS --source winget
+winget install --id Rustlang.Rustup --source winget
+winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
-npm install
-npm run tauri dev
+
+*(Only want the browser UI preview? You only need Git and Node.js. For manual installers or older Windows 10 WebView2 setup, see the [Tauri prerequisites](https://tauri.app/start/prerequisites/).)*
+
+### 2. Clone and install dependencies
+
+```powershell
+git clone https://github.com/jrbarhydt/shroudling.git
+cd shroudling
+npm.cmd install
 ```
 
-`npm test` runs the frontend tests. `npm run tauri build` makes the exe. GitHub Actions builds it on every push, and makes a draft release for tags like `v0.1.0`.
+*(Using `npm.cmd` avoids Windows PowerShell's default script execution policy error; plain `npm` works too if you've enabled scripts.)*
+
+### 3. Run in dev mode
+
+* **Desktop app (live reload for CSS/React + real Rust backend):**
+  ```powershell
+  npm.cmd run tauri dev
+  ```
+* **Browser preview only (live reload for CSS/React using sample data, no Rust needed):**
+  ```powershell
+  npm.cmd run dev
+  ```
+  Then open `http://localhost:1420` (or `http://localhost:1420/#welcome` for the first-run screen).
+
+### Tests & Packaging
+
+* `npm.cmd test` runs the frontend tests; `cargo test -p shroudling-core` runs the Rust tests.
+* `npm.cmd run tauri build` builds both a standalone `.exe` (`target/release/shroudling.exe`) and a Windows NSIS installer (`target/release/bundle/nsis/`).
+* GitHub Actions builds both automatically on every push and creates a draft GitHub Release for tags like `v0.1.0`.
 
 ## License
 

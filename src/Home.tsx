@@ -8,19 +8,20 @@ import { Brand } from "./ui";
 
 export function Home(props: {
   report: Report;
+  onPlay?: () => Promise<void>;
   onAdvanced: (page?: "fixes") => void;
   onShare: () => void;
   onPaste: () => void;
   onError: (message: string) => void;
 }) {
-  const { report, onAdvanced, onShare, onPaste, onError } = props;
+  const { report, onPlay, onAdvanced, onShare, onPaste, onError } = props;
   const [starting, setStarting] = useState(false);
   const c = counts(report);
 
   const play = async () => {
     setStarting(true);
     try {
-      await launchGame();
+      await (onPlay ? onPlay() : launchGame());
     } catch (e) {
       onError(String(e));
     }
@@ -55,7 +56,7 @@ export function Home(props: {
 
   return (
     <div className="home" style={{ backgroundImage: `url(${backdrop})` }}>
-      <header className="home-top">
+      <header className="home-top" data-tauri-drag-region>
         <Brand />
       </header>
 

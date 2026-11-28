@@ -1,8 +1,48 @@
 // Small pieces shared by every screen.
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { inApp } from "./api";
 import logo from "./assets/logo.png";
 import { Icon } from "./icons";
+
+export function TitleBar() {
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!inApp) return;
+    const win = getCurrentWindow();
+    const sync = () => {
+      win.isMaximized().then(setMaximized).catch(() => {});
+    };
+    sync();
+    let stop: (() => void) | undefined;
+    win.onResized(sync).then((fn) => {
+      stop = fn;
+    });
+    return () => stop?.();
+  }, []);
+
+  if (!inApp) return null;
+  const win = getCurrentWindow();
+
+  return (
+    <div className="titlebar">
+      <div className="titlebar-drag" data-tauri-drag-region />
+      <div className="win-controls">
+        <button className="win-btn" onClick={() => win.minimize()} aria-label="Minimize">
+          <Icon name="winMin" />
+        </button>
+        <button className="win-btn" onClick={() => win.toggleMaximize()} aria-label={maximized ? "Restore" : "Maximize"}>
+          <Icon name={maximized ? "winRestore" : "winMax"} />
+        </button>
+        <button className="win-btn close" onClick={() => win.close()} aria-label="Close">
+          <Icon name="close" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function Brand({ size = 36 }: { size?: number }) {
   return (
