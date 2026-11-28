@@ -1,0 +1,286 @@
+{
+  "gameDir": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Enshrouded",
+  "gameFound": true,
+  "gameRunning": false,
+  "slots": [
+    {
+      "name": "winmm",
+      "file": "winmm.dll",
+      "loadedByGame": "tested",
+      "isLink": false,
+      "error": null,
+      "info": {
+        "kind": "shroud-forge",
+        "product": null,
+        "version": null,
+        "sha256": "67eebf6dd142260f94e2f4d527925a80d294a63bcf5bf1afd851be66a1e188fb",
+        "size": 522752
+      }
+    },
+    {
+      "name": "dinput8",
+      "file": "dinput8.dll",
+      "loadedByGame": "always",
+      "isLink": false,
+      "error": null,
+      "info": {
+        "kind": "shroud-forge",
+        "product": null,
+        "version": null,
+        "sha256": "0d36f9e68e67933987b406868585f362123133fd1c34af114e9a032571d318b0",
+        "size": 10670080
+      }
+    },
+    {
+      "name": "dbghelp",
+      "file": "dbghelp.dll",
+      "loadedByGame": "always",
+      "isLink": false,
+      "error": null,
+      "info": {
+        "kind": "shroud-forge",
+        "product": null,
+        "version": null,
+        "sha256": "3cccd30d27cf53b11543a06300b57be9700aa434b904414dd9a249a53913c454",
+        "size": 10688512
+      }
+    },
+    {
+      "name": "dbgcore",
+      "file": "dbgcore.dll",
+      "loadedByGame": "tested",
+      "isLink": false,
+      "error": null,
+      "info": {
+        "kind": "greeneye",
+        "product": "Greeneye Loader",
+        "version": "1.2.4",
+        "sha256": "b929aed2d2ae9a274d632c4decc89ac8a1934f72683091b99db86f25aa1731f0",
+        "size": 369152
+      }
+    },
+    {
+      "name": "version",
+      "file": "version.dll",
+      "loadedByGame": "uncertain",
+      "isLink": false,
+      "error": null,
+      "info": {
+        "kind": "ual",
+        "product": "Ultimate-ASI-Loader",
+        "version": "10.0.5",
+        "sha256": "0fe291f24e3a15ea942fab8756e1fa89b4a8860ace1db604cfbfad5401a51e05",
+        "size": 7478072
+      }
+    }
+  ],
+  "loaders": [
+    {
+      "id": "shroud-forge",
+      "name": "ShroudForge",
+      "installed": true,
+      "complete": true,
+      "version": "1.7.9 (build 42095151546)",
+      "files": [
+        "winmm.dll",
+        "dinput8.dll",
+        "dbghelp.dll",
+        "shroudforge\\"
+      ],
+      "notes": []
+    },
+    {
+      "id": "eml",
+      "name": "EML (Enshrouded Mod Loader)",
+      "installed": false,
+      "complete": false,
+      "version": null,
+      "files": [],
+      "notes": []
+    },
+    {
+      "id": "greeneye",
+      "name": "Greeneye Loader",
+      "installed": true,
+      "complete": true,
+      "version": "1.2.4",
+      "files": [
+        "dbgcore.dll"
+      ],
+      "notes": []
+    },
+    {
+      "id": "ual",
+      "name": "Ultimate ASI Loader",
+      "installed": true,
+      "complete": true,
+      "version": "10.0.5",
+      "files": [
+        "version.dll"
+      ],
+      "notes": [
+        "version.dll only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading."
+      ]
+    },
+    {
+      "id": "kiln",
+      "name": "Kiln",
+      "installed": false,
+      "complete": false,
+      "version": null,
+      "files": [],
+      "notes": []
+    },
+    {
+      "id": "vortex-chain",
+      "name": "Vortex chain loader",
+      "installed": false,
+      "complete": false,
+      "version": null,
+      "files": [],
+      "notes": []
+    }
+  ],
+  "mods": [
+    {
+      "id": "radiance",
+      "name": "Radiance - Player Light Source",
+      "version": "1.1.0",
+      "path": "mods\\radiance",
+      "loader": "shroud-forge",
+      "needs": "greeneye",
+      "enabled": false,
+      "dllApproved": false,
+      "vortexManaged": true,
+      "symlinked": false,
+      "sha256": "1bb3210436f46fed5b5b40b09f85d8b7d2213d114e6aec0c40c1c69b4874d034"
+    },
+    {
+      "id": "sf-crafting-essentials",
+      "name": "SF Crafting Essentials",
+      "version": "1.0.0",
+      "path": "mods\\sf-crafting-essentials",
+      "loader": "shroud-forge",
+      "needs": null,
+      "enabled": false,
+      "dllApproved": null,
+      "vortexManaged": false,
+      "symlinked": false,
+      "sha256": null
+    },
+    {
+      "id": "sf-survival",
+      "name": "SF Survival",
+      "version": "1.0.0",
+      "path": "mods\\sf-survival",
+      "loader": "shroud-forge",
+      "needs": null,
+      "enabled": false,
+      "dllApproved": null,
+      "vortexManaged": false,
+      "symlinked": false,
+      "sha256": null
+    },
+    {
+      "id": "sf-unlimited-flight",
+      "name": "SF Unlimited Flight",
+      "version": "1.2.0",
+      "path": "mods\\sf-unlimited-flight",
+      "loader": "shroud-forge",
+      "needs": null,
+      "enabled": false,
+      "dllApproved": null,
+      "vortexManaged": false,
+      "symlinked": false,
+      "sha256": null
+    },
+    {
+      "id": "sf-unlock-blueprints",
+      "name": "SF Unlock Blueprints",
+      "version": "1.0.2",
+      "path": "mods\\sf-unlock-blueprints",
+      "loader": "shroud-forge",
+      "needs": null,
+      "enabled": false,
+      "dllApproved": null,
+      "vortexManaged": false,
+      "symlinked": false,
+      "sha256": null
+    },
+    {
+      "id": "world-editor",
+      "name": "World Editor",
+      "version": "0.4.0",
+      "path": "mods\\world-editor",
+      "loader": "shroud-forge",
+      "needs": null,
+      "enabled": false,
+      "dllApproved": null,
+      "vortexManaged": false,
+      "symlinked": false,
+      "sha256": null
+    },
+    {
+      "id": "radiance",
+      "name": "Radiance - Player Light Source",
+      "version": "1.1.0",
+      "path": "greeneye\\radiance",
+      "loader": "greeneye",
+      "needs": "greeneye",
+      "enabled": null,
+      "dllApproved": null,
+      "vortexManaged": false,
+      "symlinked": false,
+      "sha256": "1bb3210436f46fed5b5b40b09f85d8b7d2213d114e6aec0c40c1c69b4874d034"
+    },
+    {
+      "id": "inventorylock",
+      "name": "InventoryLock",
+      "version": null,
+      "path": "chain_inventorylock_winmm.dll",
+      "loader": "vortex-chain",
+      "needs": null,
+      "enabled": null,
+      "dllApproved": null,
+      "vortexManaged": true,
+      "symlinked": false,
+      "sha256": "b126f60c6a3ce43d4c39c0b456c08c07fe303c4dec79338f6f2d47182b1be4a0"
+    },
+    {
+      "id": "inventorylock",
+      "name": "InventoryLock",
+      "version": null,
+      "path": "InventoryLock.asi",
+      "loader": "asi",
+      "needs": null,
+      "enabled": null,
+      "dllApproved": null,
+      "vortexManaged": false,
+      "symlinked": false,
+      "sha256": "b126f60c6a3ce43d4c39c0b456c08c07fe303c4dec79338f6f2d47182b1be4a0"
+    }
+  ],
+  "vortex": {
+    "deploymentMethod": "hardlink_activator",
+    "deployedFiles": 5,
+    "chainFiles": [
+      "chain_inventorylock_winmm.dll"
+    ],
+    "chainPlaced": [],
+    "symlinksFound": 0
+  },
+  "findings": [
+    {
+      "level": "warning",
+      "code": "ual-slot",
+      "title": "Ultimate ASI Loader may not load",
+      "detail": "version.dll only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading."
+    },
+    {
+      "level": "info",
+      "code": "loose-download",
+      "title": "A ShroudForge download is unpacked in the game folder",
+      "detail": "shroudforge-1.7.9-42095151546 can be moved out of the game folder."
+    }
+  ]
+}

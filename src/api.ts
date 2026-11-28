@@ -1,0 +1,28 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import type { Report } from "./types";
+import sample from "./sample.json";
+
+// Outside the app (plain `npm run dev` in a browser) the UI shows sample data.
+const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export async function findGame(): Promise<string[]> {
+  if (!inApp) return [(sample as Report).gameDir];
+  return invoke<string[]>("find_game");
+}
+
+export async function scanGame(dir: string): Promise<Report> {
+  if (!inApp) return sample as Report;
+  return invoke<Report>("scan_game", { dir });
+}
+
+export async function pickFolder(): Promise<string | null> {
+  if (!inApp) return null;
+  const picked = await open({ directory: true, title: "Choose your Enshrouded folder" });
+  return typeof picked === "string" ? picked : null;
+}
+
+export async function showInExplorer(path: string): Promise<void> {
+  if (inApp) await revealItemInDir(path);
+}
