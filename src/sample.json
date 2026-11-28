@@ -274,13 +274,17 @@
       "level": "warning",
       "code": "ual-slot",
       "title": "Ultimate ASI Loader may not load",
-      "detail": "version.dll only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading."
+      "detail": "version.dll only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading.",
+      "subject": null,
+      "fixable": false
     },
     {
       "level": "info",
       "code": "loose-download",
       "title": "A ShroudForge download is unpacked in the game folder",
-      "detail": "shroudforge-1.7.9-42095151546 can be moved out of the game folder."
+      "detail": "shroudforge-1.7.9-42095151546 can be moved out of the game folder.",
+      "subject": null,
+      "fixable": false
     }
   ]
 }

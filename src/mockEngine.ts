@@ -53,28 +53,52 @@ const same = (a: FileState | null, b: FileState | null) => (a?.sha256 ?? null) =
 const slotFor = (r: Report, path: string) => r.slots.find((s) => s.file.toLowerCase() === path.toLowerCase());
 const newId = () => String(Date.now() * 1000 + Math.floor(Math.random() * 1000)).padStart(20, "0");
 
-export function createMockEngine(getReport: () => Report, setReport: (r: Report) => void): Engine {
+/** A DLL next to enshrouded.exe, which the scan lists as a slot. Anything else is a mod file. */
+const isSlot = (path: string) => !path.includes("\\") && /\.dll$/i.test(path);
+
+/** "greeneye\radiance\mod.json" gives "greeneye\radiance". */
+const modFolder = (path: string) => path.split("\\").slice(0, 2).join("\\");
+
+export function createMockEngine(getReport: () => Report, setReport: (r: Report) => void, shouldFail: () => boolean = () => false): Engine {
   // Every file version the mock has seen, so undo can put it back.
   const files = new Map<string, DllInfo>();
+  // Mod files the mock has written, by lower-case path. Slots live in the report itself.
+  const modFiles = new Map<string, FileState>();
   const log: Change[] = [];
   const remember = (r: Report) => r.slots.forEach((s) => s.info && files.set(s.info.sha256, s.info));
-  remember(getReport());
+  const base = getReport();
+  remember(base);
+
+  const stateAt = (r: Report, path: string) => (isSlot(path) ? stateOf(slotFor(r, path)) : (modFiles.get(path.toLowerCase()) ?? null));
 
   function plan(title: string, done: string, targets: [string, FileState | null][], notes: string[], undoes: string | null = null): Plan {
     const r = getReport();
     const steps: Step[] = [];
     for (const [path, after] of targets) {
       if (steps.some((s) => s.path.toLowerCase() === path.toLowerCase())) continue;
-      const before = stateOf(slotFor(r, path));
+      const before = stateAt(r, path);
       if (!same(before, after)) steps.push({ path, before, after });
     }
     return { id: newId(), gameDir: r.gameDir, title, done, steps, notes, undoes };
   }
 
-  /** The report after a change, with the two installable loaders worked out again. */
+  /** The report after a change, with loaders, copied mods and findings worked out again. */
   function withSteps(r: Report, steps: Step[]): Report {
     let slots = [...r.slots];
+    let mods = [...r.mods];
     for (const step of steps) {
+      if (!isSlot(step.path)) {
+        if (step.after) modFiles.set(step.path.toLowerCase(), step.after);
+        else modFiles.delete(step.path.toLowerCase());
+        const folder = modFolder(step.path);
+        const name = folder.split("\\")[1];
+        const present = [...modFiles.keys()].some((k) => k.startsWith(folder.toLowerCase() + "\\"));
+        const listed = mods.some((m) => m.path.toLowerCase() === folder.toLowerCase());
+        const source = mods.find((m) => m.loader === "shroud-forge" && m.path.toLowerCase() === "mods\\" + name.toLowerCase());
+        if (present && !listed && source) mods.push({ ...source, path: folder, loader: "greeneye", vortexManaged: false });
+        if (!present && listed) mods = mods.filter((m) => m.path.toLowerCase() !== folder.toLowerCase());
+        continue;
+      }
       slots = slots.filter((s) => s.file.toLowerCase() !== step.path.toLowerCase());
       if (step.after) {
         const name = step.path.replace(/\.dll$/i, "");
@@ -96,13 +120,28 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       return { ...l, installed: mine.length > 0, complete: mine.length > 0, version: mine[0]?.info?.version ?? null, files: mine.map((s) => s.file), notes };
     });
     const has = (id: LoaderId) => loaders.some((l) => l.id === id && l.installed);
-    const findings = r.findings.filter(
-      (f) =>
-        !(f.code === "greeneye-missing" && has("greeneye")) &&
-        !(f.code === "asi-without-ual" && has("ual")) &&
-        !(f.code === "ual-slot" && !loaders.some((l) => l.id === "ual" && l.notes.length > 0)),
-    );
-    return { ...r, slots, loaders, findings };
+    const copied = (subject: string | null) => {
+      const m = mods.find((x) => x.path === subject);
+      return !!m && mods.some((g) => g.loader === "greeneye" && g.id === m.id);
+    };
+    // Start from the preset's findings each time, so undo brings them back.
+    const findings = base.findings.filter((f) => {
+      if (f.code === "greeneye-missing") return !has("greeneye");
+      if (f.code === "asi-without-ual") return !has("ual");
+      if (f.code === "ual-slot") return loaders.some((l) => l.id === "ual" && l.notes.length > 0);
+      if (f.code === "greeneye-mod-misplaced") return !copied(f.subject);
+      return true;
+    });
+    return { ...r, slots, mods, loaders, findings };
+  }
+
+  /** Mock files for a mod folder: its manifest, and its DLL when it has one. */
+  function modFolderFiles(from: string, to: string): [string, FileState][] {
+    const name = from.split("\\").pop() ?? from;
+    return [
+      [`${to}\\mod.json`, { sha256: fakeSha(from + "/mod.json"), size: 220, what: null }],
+      [`${to}\\${name}.dll`, { sha256: fakeSha(from + "/dll"), size: 180_000, what: "Greeneye mod" }],
+    ];
   }
 
   const need = (id: LoaderId) => {
@@ -111,7 +150,7 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
     return item;
   };
 
-  return {
+  const engine: Engine = {
     async offers() {
       await wait(300);
       return CATALOG.map((c) => ({ id: c.id, name: c.name, latest: c.latest, error: null }));
@@ -160,6 +199,30 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       return plan(`Remove ${item.name}`, `Removed ${item.name}`, copies.map((s) => [s.file, null]), notes);
     },
 
+    async planFixes(findings) {
+      const pieces: { title: string; targets: [string, FileState | null][]; notes: string[] }[] = [];
+      for (const f of findings.filter((x) => x.fixable)) {
+        if (f.code === "greeneye-missing" || f.code === "asi-without-ual") {
+          const p = await engine.planInstall(f.code === "greeneye-missing" ? "greeneye" : "ual");
+          pieces.push({ title: p.title, targets: p.steps.map((s) => [s.path, s.after]), notes: p.notes });
+        } else if (f.code === "greeneye-mod-misplaced" && f.subject) {
+          const m = getReport().mods.find((x) => x.path === f.subject);
+          if (!m) throw `${f.subject} is no longer there. Look again.`;
+          const to = "greeneye" + f.subject.slice(f.subject.indexOf("\\"));
+          pieces.push({
+            title: `Copy ${m.name} into the greeneye folder`,
+            targets: modFolderFiles(f.subject, to),
+            notes: [`${f.subject} stays where it is, so Vortex still manages it.`],
+          });
+        }
+      }
+      await wait(300);
+      if (pieces.length === 0) throw "Nothing here can be fixed automatically.";
+      const one = pieces.length === 1 ? pieces[0].title : null;
+      const done = one ? one.replace(/^Install /, "Installed ").replace(/^Copy /, "Copied ") : `Fixed ${pieces.length} problems`;
+      return plan(one ?? `Fix ${pieces.length} problems`, done, pieces.flatMap((p) => p.targets), pieces.flatMap((p) => p.notes));
+    },
+
     async planUndo(changeId) {
       await wait(200);
       const change = log.find((c) => c.id === changeId);
@@ -167,7 +230,7 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       const r = getReport();
       const notes: string[] = [];
       for (const s of change.steps) {
-        const now = stateOf(slotFor(r, s.path));
+        const now = stateAt(r, s.path);
         if (change.status === "done" && !same(now, s.after) && !same(now, s.before)) {
           notes.push(`${s.path} has changed since. The file there now is backed up too.`);
         }
@@ -194,9 +257,14 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       if (p.steps.length === 0) throw "Nothing to change.";
       if (r.gameRunning) throw "Close Enshrouded first. Windows locks its files while it runs.";
       for (const s of p.steps) {
-        if (!same(stateOf(slotFor(r, s.path)), s.before)) throw `${s.path} changed after the preview. Nothing was changed. Look at the preview again.`;
+        if (!same(stateAt(r, s.path), s.before)) throw `${s.path} changed after the preview. Nothing was changed. Look at the preview again.`;
       }
       remember(r);
+      if (shouldFail()) {
+        const error = `Could not write ${p.steps[0].path}: Access is denied (mock). Nothing was changed.`;
+        log.push({ id: newId(), gameDir: p.gameDir, time: Math.floor(Date.now() / 1000), title: p.done, steps: p.steps, undoes: p.undoes, status: "rolled-back", error });
+        throw error;
+      }
       const change: Change = {
         id: newId(),
         gameDir: p.gameDir,
@@ -219,9 +287,10 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
         depth < 64 && log.some((u) => u.undoes === id && u.status === "done" && !undone(u.id, depth + 1));
       const changes: ChangeView[] = [...log]
         .reverse()
-        .map((c) => ({ ...c, undone: undone(c.id), unchanged: c.steps.map((s) => same(stateOf(slotFor(r, s.path)), s.after)) }));
+        .map((c) => ({ ...c, undone: undone(c.id), unchanged: c.steps.map((s) => same(stateAt(r, s.path), s.after)) }));
       const bytes = log.flatMap((c) => c.steps).reduce((n, s) => n + (s.before?.size ?? 0) + (s.after?.size ?? 0), 0);
       return { folder: BACKUP_FOLDER, bytes, changes };
     },
   };
+  return engine;
 }

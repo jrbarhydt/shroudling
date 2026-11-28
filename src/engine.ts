@@ -2,7 +2,7 @@
 // (browser preview and dev presets) pretends, so the screens can be worked on anywhere.
 
 import { invoke } from "@tauri-apps/api/core";
-import type { Change, History, LoaderId, Offer, Plan } from "./types";
+import type { Change, Finding, History, LoaderId, Offer, Plan } from "./types";
 
 export interface Engine {
   /** The latest version of each loader Shroudling can install. */
@@ -10,6 +10,8 @@ export interface Engine {
   /** Downloads a loader and previews installing or updating it. */
   planInstall(id: LoaderId): Promise<Plan>;
   planRemove(id: LoaderId): Promise<Plan>;
+  /** One plan that fixes all of these findings. May download a loader. */
+  planFixes(findings: Finding[]): Promise<Plan>;
   planUndo(changeId: string): Promise<Plan>;
   planRestoreAll(): Promise<Plan>;
   /** Carries out a plan shown with one of the calls above. */
@@ -22,6 +24,7 @@ export function realEngine(dir: string): Engine {
     offers: () => invoke<Offer[]>("loader_offers"),
     planInstall: (id) => invoke<Plan>("plan_install", { dir, id }),
     planRemove: (id) => invoke<Plan>("plan_remove", { dir, id }),
+    planFixes: (findings) => invoke<Plan>("plan_fixes", { dir, keys: findings.map((f) => ({ code: f.code, subject: f.subject })) }),
     planUndo: (changeId) => invoke<Plan>("plan_undo", { dir, changeId }),
     planRestoreAll: () => invoke<Plan>("plan_restore_all", { dir }),
     apply: (plan) => invoke<Change>("apply_plan", { planId: plan.id }),

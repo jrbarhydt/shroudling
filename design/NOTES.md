@@ -32,12 +32,13 @@ Where the look stands and what's next. Read this before changing the UI.
 3. **Effects pass.** Turn the orange flecks into small flickering tongues of flame, and add fog that drifts slowly over the backdrop. Switch both off when Windows asks for reduced motion.
 4. **Smoke video (JR made one).** It might be the fog layer, see below. Put it in `design/video/` to try it.
 5. **Advanced view.** JR has UX critiques still to give.
-6. **Install engine: done for Greeneye and Ultimate ASI Loader.** Next: wire the Fixes page to it (e.g. "asi-without-ual" installs UAL), then ShroudForge, EML and Kiln.
+6. **Install engine: done for Greeneye and Ultimate ASI Loader.** The Fix buttons use it too. Next: more fixes (moving UAL to a name the game always loads, tidying a loose ShroudForge download), then ShroudForge and EML. Kiln is released on Nexus, not GitHub, so it needs a decision first.
 
 ### How the install engine works
 
 - `crates/core/src/changes.rs`: every change to the game folder is a list of files and what each becomes (exact bytes, or nothing). File contents are kept in a backup store by SHA-256, so undo is the same change with before and after swapped. A change is logged before any file is touched. If a step fails, the files already changed are put back.
 - `crates/core/src/install.rs`: which loaders can be installed, where their releases are, and which DLL names they can take. A new install takes the first free name (UAL prefers dinput8, then winmm, then version). An update replaces every copy in place.
+- `crates/core/src/fixes.rs`: turns findings into plans. A finding says if it is `fixable` and which mod it is about (`subject`). Missing loaders get installed. A Greeneye mod in `mods\` gets copied into `greeneye\` (the original stays, since Vortex manages it). An outdated copy is refreshed from Vortex's. Files only in the copy, like a mod's own settings, are left alone.
 - The UI always shows the plan first (`PlanDialog`). Nothing changes until it is confirmed, and Rust checks that no file moved since the preview.
 - Dev presets and the browser preview use `src/mockEngine.ts`, which follows the same rules in memory.
 

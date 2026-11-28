@@ -70,6 +70,10 @@ export interface Finding {
   code: string;
   title: string;
   detail: string;
+  /** The mod or file it is about, relative to the game folder. */
+  subject: string | null;
+  /** Shroudling can fix it (crates/core/src/fixes.rs). */
+  fixable: boolean;
 }
 
 export interface Report {

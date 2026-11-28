@@ -1,4 +1,5 @@
 use shroudling_core::changes::{self, Change, History, Plan, Store};
+use shroudling_core::fixes::{self, FixKey};
 use shroudling_core::install::{self, Offer};
 use shroudling_core::scan::LoaderId;
 use shroudling_core::{Report, scan, steam};
@@ -88,6 +89,19 @@ async fn plan_remove(plans: tauri::State<'_, Plans>, dir: String, id: LoaderId) 
     Ok(remember(&plans, plan))
 }
 
+/// Previews fixing some of the scan's findings in one change. May download a loader. Changes nothing.
+#[tauri::command]
+async fn plan_fixes(
+    app: tauri::AppHandle,
+    plans: tauri::State<'_, Plans>,
+    dir: String,
+    keys: Vec<FixKey>,
+) -> Result<Plan, String> {
+    let (path, store) = (game_dir(&dir)?, store(&app)?);
+    let plan = background(move || fixes::plan_fixes(&store, &path, &keys)).await?;
+    Ok(remember(&plans, plan))
+}
+
 /// Previews undoing a logged change. Changes nothing.
 #[tauri::command]
 async fn plan_undo(app: tauri::AppHandle, plans: tauri::State<'_, Plans>, dir: String, change_id: String) -> Result<Plan, String> {
@@ -138,6 +152,7 @@ pub fn run() {
             loader_offers,
             plan_install,
             plan_remove,
+            plan_fixes,
             plan_undo,
             plan_restore_all,
             apply_plan,

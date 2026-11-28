@@ -8,7 +8,7 @@ import { Home } from "./Home";
 import { Icon } from "./icons";
 import logo from "./assets/logo.png";
 import { createMockEngine } from "./mockEngine";
-import { applyMockFix, getMockPreset, MOCK_PRESETS, SAMPLE_FRIEND_LIST, type MockPresetId } from "./mock";
+import { getMockPreset, MOCK_PRESETS, SAMPLE_FRIEND_LIST, type MockPresetId } from "./mock";
 import { HEADER } from "./modlist";
 import { DEFAULT_LOOK, getAccentDown, getPalette, StyleStudio, type HomeLook } from "./StyleLab";
 import type { Finding, History, LoaderId, Offer, Plan, Report } from "./types";
@@ -68,11 +68,13 @@ export default function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const reportRef = useRef(report);
   reportRef.current = report;
+  const failFixesRef = useRef(failFixes);
+  failFixesRef.current = failFixes;
 
   // The real engine changes the game folder through Rust. Dev presets and the browser preview get a pretend one.
   const engine = useMemo<Engine | null>(() => {
     if (!dir) return null;
-    if (mockId || !inApp) return createMockEngine(() => reportRef.current!, setReport);
+    if (mockId || !inApp) return createMockEngine(() => reportRef.current!, setReport, () => failFixesRef.current);
     return realEngine(dir);
   }, [dir, mockId]);
 
@@ -208,28 +210,6 @@ export default function App() {
     setReport((prev) => (prev ? { ...prev, gameRunning: true } : prev));
   };
 
-  const fixOne = async (finding: Finding) => {
-    if (!mockId) {
-      setError("Automatic fixes aren't wired to the game folder yet.");
-      return;
-    }
-    await new Promise((r) => window.setTimeout(r, 350));
-    setReport((prev) => (prev ? applyMockFix(prev, [finding.code]) : prev));
-  };
-
-  const fixAll = async (): Promise<boolean> => {
-    if (!mockId) {
-      setError("Automatic fixes aren't wired to the game folder yet.");
-      return false;
-    }
-    await new Promise((r) => window.setTimeout(r, 500));
-    if (failFixes) {
-      setError("Could not fix Vortex symlinks automatically. Open Fixes to review.");
-      return false;
-    }
-    setReport((prev) => (prev ? applyMockFix(prev, prev.findings.map((f) => f.code)) : prev));
-    return true;
-  };
 
   // A new folder or preset starts with a fresh log and update check.
   useEffect(() => {
@@ -293,6 +273,16 @@ export default function App() {
       if (!mockId && inApp) await load(dir, true);
       await refreshHistory();
     }
+  };
+
+  const fixOne = (finding: Finding) => prepare("fix:" + finding.code + (finding.subject ?? ""), (e) => e.planFixes([finding]));
+
+  /** Previews fixing everything Shroudling can fix. False when nothing can be, so the caller can show the list. */
+  const fixAll = async (): Promise<boolean> => {
+    const fixable = report?.findings.filter((f) => f.fixable) ?? [];
+    if (fixable.length === 0) return false;
+    await prepare("fix-all", (e) => e.planFixes(fixable));
+    return true;
   };
 
   const install = (id: LoaderId) => prepare("install:" + id, (e) => e.planInstall(id));

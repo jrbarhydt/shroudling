@@ -12,6 +12,7 @@ Shroudling is meant to be the one place that sorts this out, so installing mods 
 - Share my mods: copies a plain list of your loaders and mods to send a friend.
 - Paste a mod list: shows what you have, what you're missing, and where to find it.
 - Advanced: your mods, your loaders and the file names they use, and common problems, like a mod in the wrong folder or Vortex using symlinks.
+- Fixes some of those problems for you: installs a missing loader, copies a Greeneye mod into the greeneye folder, and refreshes copies that fell behind Vortex.
 - Finds Enshrouded through Steam, or lets you pick the folder.
 - Installs, updates and removes the Greeneye Loader and Ultimate ASI Loader. You see every file that will change before anything happens.
 - Backs up every file it replaces or removes, keeps a log of each change, and can undo any of them, or put the game folder back to how it was before Shroudling.

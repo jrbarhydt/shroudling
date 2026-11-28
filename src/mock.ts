@@ -8,6 +8,7 @@ export type MockPresetId =
   | "clean"
   | "playing"
   | "empty"
+  | "needs-loaders"
   | "welcome-none"
   | "welcome-multi";
 
@@ -288,16 +289,20 @@ const SHOWCASE_REPORT: Report = {
     {
       level: "problem",
       code: "vortex-symlinks",
-      title: "Vortex is deploying mods with symlinks",
+      title: "Vortex uses symlinks",
       detail:
-        "ShroudForge skips symlinked mod folders like Better Building Grid. Switch Vortex to Hardlink Deployment in Settings.",
+        "ShroudForge cannot read mods deployed as symlinks. In Vortex, move the mod staging folder to the game's drive and switch to hardlink deployment.",
+      subject: null,
+      fixable: false,
     },
     {
       level: "problem",
-      code: "wrong-folder",
-      title: "Radiance - Player Light Source is in the wrong folder",
+      code: "greeneye-mod-misplaced",
+      title: "Radiance - Player Light Source needs the Greeneye Loader",
       detail:
-        "It's in mods\\radiance, which belongs to ShroudForge, but this mod needs Greeneye Loader (greeneye\\radiance).",
+        "It is in mods\\radiance, but the Greeneye Loader only reads the greeneye folder. ShroudForge can load the file but cannot start it.",
+      subject: "mods\\radiance",
+      fixable: true,
     },
     {
       level: "warning",
@@ -305,6 +310,8 @@ const SHOWCASE_REPORT: Report = {
       title: "Ultimate ASI Loader may not load",
       detail:
         "version.dll only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading.",
+      subject: null,
+      fixable: false,
     },
     {
       level: "warning",
@@ -312,12 +319,16 @@ const SHOWCASE_REPORT: Report = {
       title: "SF Unlimited Flight has an unapproved DLL",
       detail:
         "Open ShroudForge in-game (F9) and approve the native DLL before this mod will activate.",
+      subject: null,
+      fixable: false,
     },
     {
       level: "info",
       code: "loose-download",
       title: "A ShroudForge download is unpacked in the game folder",
       detail: "shroudforge-1.7.9-42095151546 can be moved out of the game folder.",
+      subject: null,
+      fixable: false,
     },
   ],
 };
@@ -364,6 +375,30 @@ const EMPTY_REPORT: Report = {
   findings: [],
 };
 
+/** Mods that need loaders that aren't installed: the Fix button installs them. */
+const NEEDS_LOADERS_REPORT: Report = {
+  ...EMPTY_REPORT,
+  mods: [SHOWCASE_REPORT.mods[5], SHOWCASE_REPORT.mods[6]],
+  findings: [
+    {
+      level: "problem",
+      code: "greeneye-missing",
+      title: "Greeneye mods are installed, but the Greeneye Loader is not",
+      detail: "Mods in the greeneye folder need dbgcore.dll (the Greeneye Loader) next to enshrouded.exe.",
+      subject: null,
+      fixable: true,
+    },
+    {
+      level: "problem",
+      code: "asi-without-ual",
+      title: ".asi mods are installed, but no ASI loader is",
+      detail: "Install Ultimate ASI Loader so these mods load.",
+      subject: null,
+      fixable: true,
+    },
+  ],
+};
+
 export const MOCK_PRESETS: MockPreset[] = [
   {
     id: "showcase",
@@ -388,6 +423,12 @@ export const MOCK_PRESETS: MockPreset[] = [
     label: "No mods yet",
     hint: "Fresh game folder with no loaders, mods, or Vortex",
     report: EMPTY_REPORT,
+  },
+  {
+    id: "needs-loaders",
+    label: "Needs loaders",
+    hint: "Mods whose loaders aren't installed, so Fix installs them",
+    report: NEEDS_LOADERS_REPORT,
   },
   {
     id: "welcome-none",
@@ -421,43 +462,4 @@ export const SAMPLE_FRIEND_LIST = [
 
 export function getMockPreset(id: MockPresetId): MockPreset {
   return MOCK_PRESETS.find((p) => p.id === id) ?? MOCK_PRESETS[0];
-}
-
-/** Applies a simulated fix to a mock report so Mods, Loaders, Settings, and Fixes stay in sync. */
-export function applyMockFix(report: Report, codes: string[]): Report {
-  const fixing = new Set(codes);
-  let mods = report.mods;
-  let slots = report.slots;
-  let loaders = report.loaders;
-  let vortex = report.vortex;
-
-  if (fixing.has("vortex-symlinks")) {
-    mods = mods.map((m) => (m.symlinked ? { ...m, symlinked: false } : m));
-    if (vortex) {
-      vortex = { ...vortex, deploymentMethod: "hardlink_activator", symlinksFound: 0 };
-    }
-  }
-  if (fixing.has("wrong-folder")) {
-    mods = mods.map((m) =>
-      m.needs === "greeneye" && m.loader !== "greeneye"
-        ? { ...m, loader: "greeneye", path: m.path.replace(/^mods\\/, "greeneye\\") }
-        : m,
-    );
-  }
-  if (fixing.has("dll-unapproved")) {
-    mods = mods.map((m) => (m.dllApproved === false ? { ...m, dllApproved: true } : m));
-  }
-  if (fixing.has("ual-slot")) {
-    slots = slots.map((s) => (s.loadedByGame === "uncertain" ? { ...s, loadedByGame: "tested" } : s));
-    loaders = loaders.map((l) => (l.id === "ual" ? { ...l, notes: [] } : l));
-  }
-
-  return {
-    ...report,
-    mods,
-    slots,
-    loaders,
-    vortex,
-    findings: report.findings.filter((f) => !fixing.has(f.code)),
-  };
 }

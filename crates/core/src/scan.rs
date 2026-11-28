@@ -140,6 +140,18 @@ pub struct Finding {
     pub code: String,
     pub title: String,
     pub detail: String,
+    /// The mod or file it is about, relative to the game folder, when there is one.
+    pub subject: Option<String>,
+    /// Shroudling can fix it (see fixes.rs).
+    pub fixable: bool,
+}
+
+impl Finding {
+    fn fixable(mut self, subject: Option<String>) -> Self {
+        self.fixable = true;
+        self.subject = subject;
+        self
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -574,6 +586,8 @@ fn finding(
         code: code.into(),
         title: title.into(),
         detail: detail.into(),
+        subject: None,
+        fixable: false,
     }
 }
 
@@ -617,7 +631,7 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
                         "It is in {}, but the Greeneye Loader only reads the greeneye folder. ShroudForge can load the file but cannot start it.",
                         m.path
                     ),
-                ));
+                ).fixable(Some(m.path.clone())));
             }
         }
     }
@@ -627,7 +641,7 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
             "greeneye-missing",
             "Greeneye mods are installed, but the Greeneye Loader is not",
             "Mods in the greeneye folder need dbgcore.dll (the Greeneye Loader) next to enshrouded.exe.",
-        ));
+        ).fixable(None));
     }
 
     // Copies that have drifted from the Vortex original.
@@ -653,7 +667,7 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
                         "Vortex has a different version in {}. Refresh the copy.",
                         src.path
                     ),
-                ));
+                ).fixable(Some(copy.path.clone())));
             }
         }
     }
@@ -675,7 +689,7 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
             "asi-without-ual",
             ".asi mods are installed, but no ASI loader is",
             "Install Ultimate ASI Loader so these mods load.",
-        ));
+        ).fixable(None));
     }
     for note in &loader(LoaderId::Ual).notes {
         out.push(finding(

@@ -186,7 +186,7 @@ function ModsPage({ report, dir }: { report: Report; dir: string }) {
             </thead>
             <tbody>
               {shown.map((m) => {
-                const s = modStatus(m);
+                const s = modStatus(m, mods);
                 return (
                   <tr key={m.path}>
                     <td>
@@ -372,8 +372,7 @@ function FixesPage(props: {
   const { findings, fixIcon, onFix, onFixAll } = props;
   const [fixing, setFixing] = useState<string | "all" | null>(null);
 
-  const runOne = async (f: Finding) => {
-    const key = f.code + f.title;
+  const runOne = async (f: Finding, key: string) => {
     setFixing(key);
     try {
       await onFix(f);
@@ -391,14 +390,16 @@ function FixesPage(props: {
     }
   };
 
+  const fixable = findings.filter((f) => f.fixable).length;
+
   return (
     <>
       <div className="page-head">
         <h1>Fixes</h1>
-        {findings.length > 0 && (
+        {fixable > 1 && (
           <button className="primary" onClick={runAll} disabled={fixing !== null}>
             <Icon name={fixing === "all" ? "refresh" : fixIcon} className={fixing === "all" ? "spin" : ""} />
-            {fixing === "all" ? "Fixing…" : "Fix all"}
+            {fixing === "all" ? "Getting ready…" : `Fix all ${fixable}`}
           </button>
         )}
       </div>
@@ -406,28 +407,38 @@ function FixesPage(props: {
         <p className="empty">Nothing to fix. Your loaders and mods look right.</p>
       ) : (
         <>
-          <p className="lede">Click an item to fix it individually, or fix everything at once.</p>
+          <p className="lede">
+            {fixable > 0
+              ? "Shroudling can fix the ones with a Fix button. You see every change first, and can undo it in Backups. The rest say what to do."
+              : "Shroudling can't fix these for you yet. Each one says what to do."}
+          </p>
           <div className="findings">
             {findings.map((f) => {
-              const key = f.code + f.title;
+              const key = f.code + (f.subject ?? "") + f.title;
               const busy = fixing === "all" || fixing === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={"finding " + f.level}
-                  onClick={() => runOne(f)}
-                  disabled={fixing !== null}
-                >
+              const body = (
+                <>
                   <Icon name={FINDING_ICON[f.level]} />
                   <div className="finding-body">
                     <div className="finding-title">{f.title}</div>
                     <p className="muted">{f.detail}</p>
                   </div>
+                </>
+              );
+              if (!f.fixable) {
+                return (
+                  <div key={key} className={"finding " + f.level}>
+                    {body}
+                  </div>
+                );
+              }
+              return (
+                <button key={key} type="button" className={"finding fixable " + f.level} onClick={() => runOne(f, key)} disabled={fixing !== null}>
+                  {body}
                   <span className="finding-action">
                     {busy ? (
                       <>
-                        <Icon name="refresh" className="spin" /> Fixing…
+                        <Icon name="refresh" className="spin" /> Getting ready…
                       </>
                     ) : (
                       <>

@@ -15,11 +15,15 @@ export function counts(report: Report) {
 
 export type ModStatus = { label: string; tone: "ok" | "off" | "warn" | "bad" };
 
-export function modStatus(m: ModEntry): ModStatus {
+export function modStatus(m: ModEntry, all: ModEntry[] = []): ModStatus {
   // A mod you turned off isn't a problem, even if it sits in the wrong place.
   if (m.enabled === false) return { label: "Off", tone: "off" };
   if (m.symlinked) return { label: "Symlink", tone: "bad" };
-  if (m.needs === "greeneye" && m.loader !== "greeneye") return { label: "Wrong folder", tone: "bad" };
+  if (m.needs === "greeneye" && m.loader !== "greeneye") {
+    // Fine when a copy sits in the greeneye folder, which is how the Fix leaves it.
+    const copied = all.some((g) => g.loader === "greeneye" && g.id === m.id);
+    return copied ? { label: "Copy in greeneye", tone: "ok" } : { label: "Wrong folder", tone: "bad" };
+  }
   if (m.dllApproved === false) return { label: "DLL not approved", tone: "warn" };
   return { label: "On", tone: "ok" };
 }
