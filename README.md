@@ -10,10 +10,11 @@ Shroudling is meant to be the one place that sorts this out, so installing mods 
 
 Version 0.1 only looks. It does not change your game folder.
 
+- A big Play button that starts the game through Steam.
+- Share my mods: copies a plain list of your loaders and mods to send a friend.
+- Paste a mod list: shows what you have, what you're missing, and where to find it.
+- Advanced: your mods, your loaders and the file names they use, and common problems, like a mod in the wrong folder or Vortex using symlinks.
 - Finds Enshrouded through Steam, or lets you pick the folder.
-- Shows which loaders are installed, their versions, and which DLL name each one uses.
-- Lists your mods and which loader runs each one.
-- Points out common problems, like a mod in the wrong folder, a loader that won't start, or Vortex using symlinks.
 
 ## Planned
 
@@ -33,7 +34,7 @@ npm install
 npm run tauri dev
 ```
 
-`npm run tauri build` makes the exe. GitHub Actions builds it on every push, and makes a draft release for tags like `v0.1.0`.
+`npm test` runs the frontend tests. `npm run tauri build` makes the exe. GitHub Actions builds it on every push, and makes a draft release for tags like `v0.1.0`.
 
 ## License
 

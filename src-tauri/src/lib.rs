@@ -22,12 +22,22 @@ async fn scan_game(dir: String) -> Result<Report, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Starts Enshrouded through Steam, so Steam's own launch steps still run.
+#[tauri::command]
+fn launch_game(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = format!("steam://rungameid/{}", steam::APP_ID);
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| format!("Could not start Steam: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![find_game, scan_game])
+        .invoke_handler(tauri::generate_handler![find_game, scan_game, launch_game])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

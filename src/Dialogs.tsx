@@ -1,0 +1,122 @@
+import { useEffect, useMemo, useState } from "react";
+import { copyText, openWebsite } from "./api";
+import { LOADER_HOME, nexusSearch } from "./derive";
+import { Icon } from "./icons";
+import { compareList, formatList, itemsFromReport, parseList, type ComparedItem } from "./modlist";
+import type { Report } from "./types";
+import { Chip, Dialog } from "./ui";
+
+export function ShareDialog({ report, onClose }: { report: Report; onClose: () => void }) {
+  const text = useMemo(() => formatList(itemsFromReport(report)), [report]);
+  const [copied, setCopied] = useState<boolean | null>(null);
+
+  const copy = async () => setCopied(await copyText(text));
+  useEffect(() => {
+    copy();
+    // Copy once when the dialog opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Dialog title="Share my mods" onClose={onClose}>
+      {copied === true && (
+        <p className="said ok">
+          <Icon name="check" /> Copied to clipboard
+        </p>
+      )}
+      {copied === false && <p className="said warn">Select the text and press Ctrl+C to copy it.</p>}
+      <textarea className="listbox" readOnly value={text} rows={Math.min(14, text.split("\n").length)} onFocus={(e) => e.currentTarget.select()} />
+      <p className="hint">Send this to a friend. They click Paste a mod list in Shroudling to compare it with theirs.</p>
+      <div className="dialog-buttons">
+        <button className="soft" onClick={copy}>
+          <Icon name="copy" /> Copy again
+        </button>
+        <button className="primary" onClick={onClose}>Done</button>
+      </div>
+    </Dialog>
+  );
+}
+
+const STATE_CHIP = {
+  have: { tone: "ok", label: "You have it" },
+  different: { tone: "warn", label: "" },
+  missing: { tone: "bad", label: "Not installed" },
+} as const;
+
+export function PasteDialog(props: { report: Report; initial: string | null; onClose: () => void }) {
+  const { report, onClose } = props;
+  const [text, setText] = useState(props.initial ?? "");
+  const compared = useMemo(() => {
+    const items = text.trim() ? parseList(text) : null;
+    return items ? compareList(items, itemsFromReport(report)) : null;
+  }, [text, report]);
+
+  if (!compared) {
+    return (
+      <Dialog title="Paste a mod list" onClose={onClose}>
+        <p className="hint">Press Ctrl+V to paste the list a friend sent you.</p>
+        <textarea
+          className="listbox"
+          rows={8}
+          autoFocus
+          placeholder="Shroudling mod list"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        {text.trim() && <p className="said warn">That isn't a Shroudling mod list. It should start with the line "Shroudling mod list".</p>}
+        <div className="dialog-buttons">
+          <button className="soft" onClick={onClose}>Cancel</button>
+        </div>
+      </Dialog>
+    );
+  }
+
+  const loaders = compared.filter((i) => i.kind === "loader").length;
+  const mods = compared.length - loaders;
+  const missing = compared.filter((i) => i.state === "missing").length;
+  const different = compared.filter((i) => i.state === "different").length;
+
+  return (
+    <Dialog title="Paste a mod list" onClose={onClose} wide>
+      <p className="hint">
+        Their list: {loaders} {loaders === 1 ? "loader" : "loaders"}, {mods} {mods === 1 ? "mod" : "mods"}.{" "}
+        {missing === 0 && different === 0
+          ? "You have everything on it."
+          : [missing && `${missing} you don't have`, different && `${different} in a different version`].filter(Boolean).join(", ") + "."}
+      </p>
+      <ul className="compare">
+        {compared.map((item) => (
+          <CompareRow key={item.kind + item.name} item={item} />
+        ))}
+      </ul>
+      {missing + different > 0 && (
+        <p className="hint">Shroudling can't download mods yet. Use Find to open each one's page, then install it as usual.</p>
+      )}
+      <div className="dialog-buttons">
+        <button className="soft" onClick={() => setText("")}>Paste another</button>
+        <button className="primary" onClick={onClose}>Done</button>
+      </div>
+    </Dialog>
+  );
+}
+
+function CompareRow({ item }: { item: ComparedItem }) {
+  const chip = STATE_CHIP[item.state];
+  const url = item.kind === "loader" ? LOADER_HOME[item.name] ?? nexusSearch(item.name) : nexusSearch(item.name);
+  return (
+    <li>
+      <span className="compare-name">
+        {item.name} {item.version && <span className="muted">{item.version}</span>}
+        {item.kind === "loader" && <span className="muted small"> loader</span>}
+      </span>
+      <Chip tone={chip.tone}>{item.state === "different" ? `You have ${item.yours}` : chip.label}</Chip>
+      {item.state !== "have" ? (
+        <button className="soft small" onClick={() => openWebsite(url)}>
+          <Icon name="link" /> Find
+        </button>
+      ) : (
+        <span className="find-space" />
+      )}
+    </li>
+  );
+}

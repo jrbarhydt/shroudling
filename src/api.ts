@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { Report } from "./types";
 import sample from "./sample.json";
 
 // Outside the app (plain `npm run dev` in a browser) the UI shows sample data.
-const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export async function findGame(): Promise<string[]> {
   // `#welcome` in the browser preview shows the first-run screen.
@@ -18,6 +18,11 @@ export async function scanGame(dir: string): Promise<Report> {
   return invoke<Report>("scan_game", { dir });
 }
 
+/** Starts the game through Steam. */
+export async function launchGame(): Promise<void> {
+  if (inApp) await invoke("launch_game");
+}
+
 export async function pickFolder(): Promise<string | null> {
   if (!inApp) return null;
   const picked = await open({ directory: true, title: "Choose your Enshrouded folder" });
@@ -26,4 +31,19 @@ export async function pickFolder(): Promise<string | null> {
 
 export async function showInExplorer(path: string): Promise<void> {
   if (inApp) await revealItemInDir(path);
+}
+
+export async function openWebsite(url: string): Promise<void> {
+  if (inApp) await openUrl(url);
+  else window.open(url, "_blank", "noopener");
+}
+
+/** Copies text. Returns false when the clipboard refused, so the caller can ask for Ctrl+C. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -29,7 +29,9 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        run: cargo test -p shroudling-core
+        run: |
+          cargo test -p shroudling-core
+          npm test
 
       - name: Build app
         run: npx tauri build
