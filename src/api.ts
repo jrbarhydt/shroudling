@@ -8,7 +8,8 @@ import sample from "./sample.json";
 const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export async function findGame(): Promise<string[]> {
-  if (!inApp) return [(sample as Report).gameDir];
+  // `#welcome` in the browser preview shows the first-run screen.
+  if (!inApp) return window.location.hash === "#welcome" ? [] : [(sample as Report).gameDir];
   return invoke<string[]>("find_game");
 }
 
