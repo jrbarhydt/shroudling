@@ -25,3 +25,6 @@ dist-ssr
 
 # Rust
 target
+
+# Design concepts (big generated images; the chosen ones are in design/reference)
+design/concepts/

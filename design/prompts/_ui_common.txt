@@ -1,0 +1,9 @@
+A high-fidelity UI mockup screenshot of a Windows desktop app called "Shroudling", shown flat and straight-on, full window, no device frame, no perspective, no hands. 1536x1024 landscape. Crisp, legible interface text in plain English. Clean, modern, uncluttered, generous spacing, clear visual hierarchy, obvious primary action.
+
+What the app does: it manages mod loaders for Enshrouded, a dark-fantasy survival game. Modding is messy: mods need different loaders, and the loaders fight over the same Windows DLL file names. The user's real setup, use this content:
+- Loaders installed: ShroudForge 1.7.9 (uses winmm.dll, dinput8.dll, dbghelp.dll), Greeneye Loader 1.2.4 (uses dbgcore.dll), Ultimate ASI Loader 10.0.5 (uses version.dll). Kiln is not installed.
+- Mods: Radiance (Greeneye), SF Survival (ShroudForge), World Editor (ShroudForge), InventoryLock (ASI), sit-the-day-away (Greeneye), Multi Planter (Kiln).
+- Problems found: "sit-the-day-away needs the Greeneye Loader" (it is in the wrong folder), "Multi Planter needs Kiln, which is not installed". One warning: "Ultimate ASI Loader only loads because ShroudForge is installed".
+- Actions the app offers: Launch Enshrouded, Fix (with a preview of every file change first), Install / Update / Remove loader, enable or disable a mod, Undo last change.
+
+Design direction for THIS concept:

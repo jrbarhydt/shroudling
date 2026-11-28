@@ -1,0 +1,7 @@
+Recreate ONLY the background landscape from the attached app screenshot, as a clean standalone illustration with NO user interface at all: no buttons, no text, no logo, no title bar, no window frame.
+
+Flat vector illustration, 1536x1024 landscape, edge to edge. Same scene and style as the attachment: stepped flat layers of misty hills and pine forest silhouettes in deep teal tones, flat horizontal fog bands in mist colour, a ruined stone tower silhouette on a hill at the right, distant hills, a calm dusky sky. Solid flat colour layers only, no gradients, no texture, no glow.
+Palette only: #142322, #1a2c2b, #1f3433, #26403e, #2c4847, #3a5755, #5f8580, #82aaa4.
+Do NOT include any ember sparks or flecks (they will be animated separately).
+Keep the centre of the image calm and fairly empty (a large button will sit there), with the darkest, simplest layers along the bottom third so text on top stays readable.
+Original art, no characters.

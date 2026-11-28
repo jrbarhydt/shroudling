@@ -1,0 +1,4 @@
+Home, the only screen most people ever need. Extremely simple.
+The flat vector backdrop fills the whole window. Top-left: mascot and "Shroudling". Centred in the window: one very large flat ember-orange "Play" button with a play triangle. Directly under it, one short line of mist text: "2 mods need a quick fix first. Play fixes them." and a small underlined link "See what will change".
+Lower down, centred, two quiet flat secondary buttons side by side (panel colour, mist text and icons): "Share my mods" (share icon) and "Paste a mod list" (clipboard icon). Under them, small mist text: "6 mods ready. Last change today at 5:41 PM. Undo".
+Bottom-left corner: one small flat button with a sliders icon labelled "Advanced". Nothing else on screen: no sidebar, no tables, no cards.

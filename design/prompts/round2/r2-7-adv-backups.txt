@@ -1,0 +1,9 @@
+Advanced view, Backups page (same thin backdrop header band and left nav: Back to Play, Mods, Loaders, Fixes, Backups selected, Settings).
+Heading "Backups" with mist text "Every change Shroudling makes is saved here first. Stored in Documents\Shroudling\Backups (42 MB)."
+A simple flat vertical timeline of changes, newest first, each a row with date and time, a plain description, a file count and an "Undo" button:
+- Today 5:41 PM: Fixed 2 problems (4 files)
+- Today 5:12 PM: Updated Ultimate ASI Loader to 10.1.0 (1 file)
+- Nov 27, 9:03 PM: Installed Greeneye Loader 1.2.4 (1 file)
+- Nov 27, 8:40 PM: Your game folder before Shroudling (12 files)
+The first row is expanded, showing its files with small sage ticks "unchanged since".
+At the bottom, a quiet outlined button: "Put my game folder back to how it was before Shroudling".

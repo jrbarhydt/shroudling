@@ -1,0 +1,19 @@
+A high-fidelity UI mockup screenshot of a Windows desktop app called "Shroudling", shown flat and straight-on, full app window with a slim dark title bar, no device frame, no perspective. 1536x1024 landscape. Crisp, legible text in plain, friendly English.
+
+The app makes modding Enshrouded (a dark-fantasy survival game) simple: it installs the right mod loaders, puts mods where they belong, fixes conflicts, and starts the game. Simplicity is the whole point: few elements, big targets, generous space, obvious next step.
+
+STYLE, strictly: FLAT design. Solid colour fills only. No gradients on UI elements, no glows, no glossy or 3D buttons, no drop shadows, no glassmorphism. Simple rounded rectangles (8px radius), simple 2px line icons, one clean sans-serif (like Inter), large readable type.
+ONE uniform palette, taken from the attached mascot logo, used everywhere and nothing else:
+- deepest background #142322, panels #1f3433, raised surfaces #2c4847, lines #3a5755
+- mist #82aaa4 for secondary text and icons, off-white #e8efe9 for main text
+- sage #a2b29c for success, enabled and "up to date"
+- ember orange #ff8958 for the single primary action only
+- pale gold #ffd19a for highlights and warnings
+- brick red #d9553b for errors only
+The attached image is the app's logo, a flat hooded fog spirit. Show it at top-left next to the word "Shroudling", drawn exactly as in the attachment.
+
+Where a backdrop appears it is a FLAT VECTOR illustration in the same palette: stepped layers of misty hills and pine forest silhouettes in teal tones, flat horizontal fog bands in mist colour, a ruined stone tower silhouette, a few small ember-orange sparks. Original art, no copied game art, no characters.
+
+The user's setup (use this content): loaders ShroudForge 1.7.9 (winmm.dll, dinput8.dll, dbghelp.dll), Greeneye Loader 1.2.4 (dbgcore.dll), Ultimate ASI Loader 10.0.5 (version.dll); Kiln not installed. Mods: Radiance (Greeneye), SF Survival (ShroudForge), World Editor (ShroudForge), InventoryLock (ASI), sit-the-day-away (Greeneye, in the wrong folder), Multi Planter (Kiln, needs Kiln). 
+
+THIS SCREEN:

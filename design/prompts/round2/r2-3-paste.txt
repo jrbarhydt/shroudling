@@ -1,0 +1,10 @@
+Home screen dimmed behind a wider centred flat modal titled "Paste a mod list". Subtitle: "From your clipboard: 3 loaders, 7 mods". A simple flat list, one row per item, each with a name, version and a state chip on the right:
+- ShroudForge 1.7.9: sage chip "You have it"
+- Greeneye Loader 1.2.4: sage chip "You have it"
+- Ultimate ASI Loader 10.0.5: sage chip "You have it"
+- Radiance 1.1.0: sage chip "You have it"
+- Survivor Crafting Anywhere 1.2: gold chip "Get from Nexus Mods" with a small "Download" button
+- Auto Loot Plus 2.0: gold chip "Get from Nexus Mods" with a small "Download" button
+- World Editor 0.5.0: gold chip "Newer than yours, update"
+A small mist note: "Nexus Mods asks you to click Download once for each mod. Shroudling does the rest."
+Bottom: "Cancel" (secondary) and "Get 3 mods" (ember), with mist text "You will see every change before it happens."

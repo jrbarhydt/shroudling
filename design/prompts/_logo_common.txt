@@ -1,0 +1,4 @@
+App logo for "Shroudling", a Windows app that manages mod loaders for a dark-fantasy survival game full of drifting magical fog ("the Shroud") and warm ember light. The app tames a messy setup: it makes many loaders work together safely.
+Requirements: a single bold, simple mark that reads clearly at 16x16 and 32x32 pixels as a taskbar icon and still looks rich at 512px. Centered, filling about 80% of the canvas, 1024x1024, transparent background, no text unless stated, no frame unless stated. Original design, not imitating any existing game logo.
+
+Concept for THIS logo:

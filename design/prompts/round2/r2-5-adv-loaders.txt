@@ -1,0 +1,4 @@
+Advanced view, Loaders page (same thin backdrop header band and left nav as the Mods page: Back to Play, Mods, Loaders selected, Fixes 2, Backups, Settings).
+Heading "Loaders" with mist subtitle "Loaders start your mods. Shroudling installs them from their official GitHub pages."
+A 2x2 grid of flat cards. ShroudForge 1.7.9: sage "Up to date", "Starts 2 mods", uses winmm.dll, dinput8.dll, dbghelp.dll, a quiet "Remove" text button. Greeneye Loader 1.2.4: sage "Up to date", "Starts 2 mods", uses dbgcore.dll. Ultimate ASI Loader 10.0.5: gold "Update to 10.1.0" button, "Starts 1 mod", uses version.dll. Kiln: "Not installed", "1 mod needs it", ember "Install" button.
+Below the cards a simple flat strip titled "DLL names": enshrouded.exe on the left, then five small flat slots in a row (winmm.dll, dinput8.dll, dbghelp.dll, dbgcore.dll, version.dll), each with a small coloured tag naming its loader; version.dll has a gold note "Only loads because ShroudForge is installed".

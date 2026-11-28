@@ -1,0 +1,9 @@
+Advanced view, Settings page (same thin backdrop header band and left nav: Back to Play, Mods, Loaders, Fixes, Backups, Settings selected).
+Heading "Settings". A single column of simple flat setting rows, each with a label, one line of mist help text and a control on the right:
+- Game folder: J:\SteamLibrary\steamapps\common\Enshrouded, button "Change"
+- Nexus Mods account: "Lets Shroudling download mods for you", button "Connect"
+- Vortex: "Found. Uses hardlinks, which works with ShroudForge.", sage tick
+- Check for loader updates when Shroudling opens: toggle on
+- Close Shroudling when the game starts: toggle off
+- Show advanced details (DLL names, file hashes): toggle off
+Calm and spacious, plenty of empty space below.

@@ -1,0 +1,10 @@
+Home screen (flat vector backdrop, Play button) dimmed behind a centred flat modal dialog titled "Share my mods". A sage tick line: "Copied to clipboard". A read-only monospace text box shows the plain list exactly:
+Shroudling mod list
+ShroudForge 1.7.9
+Greeneye Loader 1.2.4
+Ultimate ASI Loader 10.0.5
+Radiance 1.1.0 (Nexus Mods)
+SF Survival 1.0.0 (ShroudForge)
+World Editor 0.4.0 (ShroudForge)
+InventoryLock 1.0 (Nexus Mods)
+Below it, mist text: "Send this to a friend. They click Paste a mod list in Shroudling and get the same setup." Buttons: "Copy again" (secondary) and "Done" (ember).

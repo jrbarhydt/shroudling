@@ -1,0 +1,9 @@
+Advanced view, Fixes page (same thin backdrop header band and left nav: Back to Play, Mods, Loaders, Fixes selected, Backups, Settings), dimmed behind a centred flat modal dialog titled "Before anything changes".
+The modal lists every file change in plain language, one row each with a small icon:
+- Move folder: mods\sit-the-day-away to greeneye\sit-the-day-away
+- Download Kiln 0.4.1 from github.com (checksum verified, sage tick)
+- Add file: kiln\kiln-core.dll
+- Add file: kiln\launcher.exe
+A sage note: "A backup is saved first. You can undo this any time from Backups."
+Buttons: "Cancel" (secondary) and "Apply 2 fixes" (ember).
+Behind the modal, the Fixes page shows two simple problem rows ("sit-the-day-away needs the Greeneye Loader", "Multi Planter needs Kiln") and a "Fix all" button.
