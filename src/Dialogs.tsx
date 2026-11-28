@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { copyText, openWebsite } from "./api";
 import { LOADER_HOME, nexusSearch } from "./derive";
+import { planVerb } from "./engine";
 import { Icon } from "./icons";
 import { compareList, formatList, itemsFromReport, parseList, type ComparedItem } from "./modlist";
-import type { Report } from "./types";
+import type { Plan, Report, Step } from "./types";
 import { Chip, Dialog } from "./ui";
 
 export function ShareDialog({ report, onClose }: { report: Report; onClose: () => void }) {
@@ -117,6 +118,87 @@ function CompareRow({ item }: { item: ComparedItem }) {
       ) : (
         <span className="find-space" />
       )}
+    </li>
+  );
+}
+
+/** Shows exactly what a change will do to the game folder, and does it only when confirmed. */
+export function PlanDialog(props: { plan: Plan; gameRunning: boolean; onConfirm: (plan: Plan) => Promise<void>; onClose: () => void }) {
+  const { plan, gameRunning, onConfirm, onClose } = props;
+  const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const empty = plan.steps.length === 0;
+  const n = plan.steps.length;
+
+  const confirm = async () => {
+    setWorking(true);
+    try {
+      await onConfirm(plan);
+    } catch (e) {
+      setFailed(String(e));
+      setWorking(false);
+    }
+  };
+
+  return (
+    <Dialog title={plan.title} onClose={working ? () => {} : onClose} wide>
+      {empty ? (
+        <p className="hint">Nothing to change. The files are already like that.</p>
+      ) : (
+        <>
+          <p className="hint">{n === 1 ? "This changes 1 file" : `This changes ${n} files`} in your game folder:</p>
+          <ul className="plan-steps">
+            {plan.steps.map((s) => (
+              <PlanStep key={s.path} step={s} />
+            ))}
+          </ul>
+          {plan.notes.map((note) => (
+            <p key={note} className="note">{note}</p>
+          ))}
+          <p className="hint">Every file it replaces or removes is backed up first. You can undo this in Backups.</p>
+        </>
+      )}
+      {gameRunning && !empty && !failed && <p className="said warn">Close Enshrouded first. Its files are locked while it runs.</p>}
+      {failed && (
+        <p className="said bad">
+          <Icon name="x" /> {failed}
+        </p>
+      )}
+      <div className="dialog-buttons">
+        <button className="soft" onClick={onClose} disabled={working} data-autofocus>
+          {empty || failed ? "Close" : "Cancel"}
+        </button>
+        {!empty && !failed && (
+          <button className="primary" onClick={confirm} disabled={working || gameRunning}>
+            {working ? (
+              <>
+                <Icon name="refresh" className="spin" /> Working…
+              </>
+            ) : (
+              planVerb(plan)
+            )}
+          </button>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+const STEP_VERB = { add: "Add", replace: "Replace", remove: "Remove" } as const;
+
+function PlanStep({ step }: { step: Step }) {
+  const kind = !step.before ? "add" : !step.after ? "remove" : "replace";
+  const what =
+    kind === "add"
+      ? step.after?.what
+      : kind === "remove"
+        ? step.before?.what
+        : `${step.before?.what ?? "Another file"} → ${step.after?.what ?? "a new file"}`;
+  return (
+    <li className={"plan-step " + kind}>
+      <span className="plan-verb">{STEP_VERB[kind]}</span>
+      <span className="mono">{step.path}</span>
+      <span className="muted">{what}</span>
     </li>
   );
 }

@@ -2,11 +2,23 @@ import { useState, type CSSProperties } from "react";
 import { launchGame, openWebsite, showInExplorer } from "./api";
 import backdrop from "./assets/backdrop.jpg";
 import logo from "./assets/logo.png";
-import { LOADER_ABOUT, LOADER_HOME, counts, modStatus, modsStartedBy } from "./derive";
+import { INSTALLABLE, LOADER_ABOUT, LOADER_HOME, counts, formatBytes, formatWhen, isNewer, modStatus, modsStartedBy } from "./derive";
+import { undoVerb } from "./engine";
 import { Icon, type IconName } from "./icons";
 import { shortVersion } from "./modlist";
 import { DEFAULT_LOOK, type FixIconId, type HomeLook, type TitleTracking } from "./StyleLab";
-import { KIND_LABEL, MOD_LOADER_LABEL, type Finding, type Loader, type ModLoader, type Report } from "./types";
+import {
+  KIND_LABEL,
+  MOD_LOADER_LABEL,
+  type ChangeView,
+  type Finding,
+  type History,
+  type Loader,
+  type LoaderId,
+  type ModLoader,
+  type Offer,
+  type Report,
+} from "./types";
 import { Chip } from "./ui";
 
 const TRACKING_EM: Record<TitleTracking, string> = {
@@ -41,6 +53,14 @@ export function Advanced(props: {
   onRescan: () => void;
   onFix: (finding: Finding) => Promise<void>;
   onFixAll: () => Promise<void>;
+  offers: Offer[] | null;
+  history: History | null;
+  /** Which action is being prepared, e.g. "install:ual", so its button can show it. */
+  preparing: string | null;
+  onInstall: (id: LoaderId) => void;
+  onRemove: (id: LoaderId) => void;
+  onUndo: (changeId: string) => void;
+  onRestoreAll: () => void;
 }) {
   const { report, page, onPage, onPlay, onError } = props;
   const [starting, setStarting] = useState(false);
@@ -104,9 +124,13 @@ export function Advanced(props: {
       </nav>
       <main className="page" key={page}>
         {page === "mods" && <ModsPage report={report} dir={props.dir} />}
-        {page === "loaders" && <LoadersPage report={report} />}
+        {page === "loaders" && (
+          <LoadersPage report={report} offers={props.offers} preparing={props.preparing} onInstall={props.onInstall} onRemove={props.onRemove} />
+        )}
         {page === "fixes" && <FixesPage findings={report.findings} fixIcon={look.fixIcon} onFix={props.onFix} onFixAll={props.onFixAll} />}
-        {page === "backups" && <BackupsPage />}
+        {page === "backups" && (
+          <BackupsPage history={props.history} preparing={props.preparing} onUndo={props.onUndo} onRestoreAll={props.onRestoreAll} />
+        )}
         {page === "settings" && <SettingsPage {...props} />}
       </main>
     </div>
@@ -194,19 +218,27 @@ function ModsPage({ report, dir }: { report: Report; dir: string }) {
 
 const LOAD_NOTE = { always: null, tested: null, uncertain: "Only loads because another loader is installed" } as const;
 
-function LoadersPage({ report }: { report: Report }) {
-  const installed = report.loaders.filter((l) => l.installed);
-  const others = report.loaders.filter((l) => !l.installed);
+type LoaderActions = {
+  offers: Offer[] | null;
+  preparing: string | null;
+  onInstall: (id: LoaderId) => void;
+  onRemove: (id: LoaderId) => void;
+};
+
+function LoadersPage({ report, ...actions }: { report: Report } & LoaderActions) {
+  const canInstall = (l: Loader) => INSTALLABLE.includes(l.id);
+  const shown = report.loaders.filter((l) => l.installed || canInstall(l));
+  const others = report.loaders.filter((l) => !l.installed && !canInstall(l));
   const sfVersion = report.loaders.find((l) => l.id === "shroud-forge")?.version ?? null;
   return (
     <>
       <div className="page-head">
         <h1>Loaders</h1>
       </div>
-      <p className="lede">Loaders start your mods. Each one takes the name of a Windows file the game loads.</p>
+      <p className="lede">Loaders start your mods. Shroudling installs them from their official GitHub pages.</p>
       <div className="cards">
-        {installed.map((l) => (
-          <LoaderCard key={l.id} l={l} mods={modsStartedBy(l, report.mods)} />
+        {shown.map((l) => (
+          <LoaderCard key={l.id} l={l} mods={modsStartedBy(l, report.mods)} {...actions} />
         ))}
       </div>
       {others.length > 0 && (
@@ -252,34 +284,79 @@ function LoadersPage({ report }: { report: Report }) {
   );
 }
 
-function LoaderCard({ l, mods }: { l: Loader; mods: number }) {
+function LoaderCard({ l, mods, offers, preparing, onInstall, onRemove }: { l: Loader; mods: number } & LoaderActions) {
+  const installable = INSTALLABLE.includes(l.id);
+  const offer = offers?.find((o) => o.id === l.id);
+  const latest = offer?.latest ?? null;
+  const update = l.installed && isNewer(latest, l.version);
+  const busy = preparing !== null;
+  const installing = preparing === "install:" + l.id;
+  const removing = preparing === "remove:" + l.id;
+
+  const chip = !l.installed ? (
+    <Chip tone="off">Not installed</Chip>
+  ) : !l.complete ? (
+    <Chip tone="warn">Incomplete</Chip>
+  ) : update ? (
+    <Chip tone="warn">Update available</Chip>
+  ) : installable && latest ? (
+    <Chip tone="ok">Up to date</Chip>
+  ) : (
+    <Chip tone="ok">Installed</Chip>
+  );
+
   return (
     <div className="card">
       <div className="card-head">
         <h3>
           {l.name} <span className="muted">{shortVersion(l.version)}</span>
         </h3>
-        <Chip tone={l.complete ? "ok" : "warn"}>{l.complete ? "Installed" : "Incomplete"}</Chip>
+        {chip}
       </div>
       <p className="muted">{LOADER_ABOUT[l.id]}</p>
-      <dl className="facts">
-        {l.id !== "eml" && (
-          <>
-            <dt>Starts</dt>
-            <dd>{mods === 1 ? "1 mod" : `${mods} mods`}</dd>
-          </>
-        )}
-        <dt>Uses</dt>
-        <dd className="mono">{l.files.join(", ")}</dd>
-      </dl>
+      {l.installed ? (
+        <dl className="facts">
+          {l.id !== "eml" && (
+            <>
+              <dt>Starts</dt>
+              <dd>{mods === 1 ? "1 mod" : `${mods} mods`}</dd>
+            </>
+          )}
+          <dt>Uses</dt>
+          <dd className="mono">{l.files.join(", ")}</dd>
+        </dl>
+      ) : (
+        mods > 0 && <p>{mods === 1 ? "1 mod needs it." : `${mods} mods need it.`}</p>
+      )}
       {l.notes.map((n) => (
         <p key={n} className="note">{n}</p>
       ))}
-      {LOADER_HOME[l.name] && (
-        <button className="link" onClick={() => openWebsite(LOADER_HOME[l.name])}>
-          Official page
-        </button>
-      )}
+      {installable && offer?.error && <p className="muted small">Couldn't check for updates. {offer.error}</p>}
+      <div className="card-actions">
+        {installable && (!l.installed || update) && (
+          <button className="primary small" onClick={() => onInstall(l.id)} disabled={busy}>
+            {installing ? (
+              <>
+                <Icon name="refresh" className="spin" /> Downloading…
+              </>
+            ) : l.installed ? (
+              `Update to ${latest}`
+            ) : (
+              `Install${latest ? " " + latest : ""}`
+            )}
+          </button>
+        )}
+        {installable && l.installed && (
+          <button className="soft small" onClick={() => onRemove(l.id)} disabled={busy}>
+            {removing ? <Icon name="refresh" className="spin" /> : null} Remove
+          </button>
+        )}
+        {LOADER_HOME[l.name] && (
+          <button className="link" onClick={() => openWebsite(LOADER_HOME[l.name])}>
+            Official page
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -368,20 +445,111 @@ function FixesPage(props: {
   );
 }
 
-function BackupsPage() {
+function BackupsPage(props: { history: History | null; preparing: string | null; onUndo: (id: string) => void; onRestoreAll: () => void }) {
+  const { history, preparing, onUndo, onRestoreAll } = props;
+  const [open, setOpen] = useState<string | null>(null);
+  const changes = history?.changes ?? [];
+  const anyLeft = changes.some((c) => c.status !== "rolled-back");
+
   return (
     <>
       <div className="page-head">
         <h1>Backups</h1>
       </div>
-      <div className="empty-card">
-        <Icon name="backups" />
-        <h3>Nothing to undo yet</h3>
-        <p className="muted">
-          Shroudling hasn't changed your game folder. When it does, everything it replaces is saved here first, and you can undo any change.
-        </p>
-      </div>
+      {!history ? (
+        <p className="empty">Reading the log…</p>
+      ) : changes.length === 0 ? (
+        <div className="empty-card">
+          <Icon name="backups" />
+          <h3>Nothing to undo yet</h3>
+          <p className="muted">
+            Shroudling hasn't changed your game folder. When it does, everything it replaces is saved here first, and you can undo any change.
+          </p>
+        </div>
+      ) : (
+        <>
+          <p className="lede">
+            Every file Shroudling replaces or removes is saved here first. {formatBytes(history.bytes)} in{" "}
+            <button className="link" onClick={() => showInExplorer(history.folder)}>
+              the backups folder
+            </button>
+            .
+          </p>
+          <ol className="timeline">
+            {changes.map((c) => (
+              <ChangeRow
+                key={c.id}
+                c={c}
+                open={open === c.id}
+                onToggle={() => setOpen(open === c.id ? null : c.id)}
+                busy={preparing !== null}
+                undoing={preparing === "undo:" + c.id}
+                onUndo={() => onUndo(c.id)}
+              />
+            ))}
+          </ol>
+          {anyLeft && (
+            <button className="soft restore-all" onClick={onRestoreAll} disabled={preparing !== null}>
+              {preparing === "restore-all" && <Icon name="refresh" className="spin" />}
+              Put my game folder back to how it was before Shroudling
+            </button>
+          )}
+        </>
+      )}
     </>
+  );
+}
+
+const STEP_DONE = (s: ChangeView["steps"][number]) => (!s.before ? "Added" : !s.after ? "Removed" : "Replaced");
+
+function ChangeRow(props: { c: ChangeView; open: boolean; onToggle: () => void; busy: boolean; undoing: boolean; onUndo: () => void }) {
+  const { c, open } = props;
+  const n = c.steps.length;
+  const canUndo = c.status !== "rolled-back" && !c.undone;
+  const chip =
+    c.status === "rolled-back" ? (
+      <Chip tone="off">Nothing changed</Chip>
+    ) : c.status !== "done" ? (
+      <Chip tone="warn">Didn't finish</Chip>
+    ) : c.undone ? (
+      <Chip tone="off">Undone</Chip>
+    ) : null;
+
+  return (
+    <li className={"change" + (open ? " open" : "") + (canUndo ? "" : " past")}>
+      <div className="change-head">
+        <button className="change-toggle" onClick={props.onToggle} aria-expanded={open}>
+          <span className="change-when">{formatWhen(c.time)}</span>
+          <span className="change-title">{c.title}</span>
+          <span className="muted">{n === 1 ? "1 file" : `${n} files`}</span>
+        </button>
+        {chip}
+        {canUndo && (
+          <button className="soft small" onClick={props.onUndo} disabled={props.busy}>
+            {props.undoing && <Icon name="refresh" className="spin" />}
+            {undoVerb(c)}
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="change-body">
+          {c.error && <p className="said bad">{c.error}</p>}
+          <ul className="change-files">
+            {c.steps.map((s, i) => (
+              <li key={s.path}>
+                <Icon name={c.unchanged[i] ? "check" : "alert"} className={c.unchanged[i] ? "ok" : "warn"} />
+                <span className="mono">{s.path}</span>
+                <span className="muted">
+                  {STEP_DONE(s)}
+                  {(s.after ?? s.before)?.what ? ` · ${(s.after ?? s.before)?.what}` : ""}
+                </span>
+                <span className={c.unchanged[i] ? "ok-text" : "warn-text"}>{c.unchanged[i] ? "Unchanged since" : "Changed since"}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </li>
   );
 }
 

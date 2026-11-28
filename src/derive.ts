@@ -39,6 +39,9 @@ export function modsStartedBy(loader: Loader, mods: ModEntry[]): number {
   return new Set(mods.filter((m) => m.loader === kind && m.enabled !== false).map((m) => m.name)).size;
 }
 
+/** Loaders Shroudling can install, update and remove. Matches INSTALLABLE in install.rs. */
+export const INSTALLABLE: LoaderId[] = ["greeneye", "ual"];
+
 /** Each loader's official page. */
 export const LOADER_HOME: Record<string, string> = {
   ShroudForge: "https://github.com/bonsaibauer/shroudforge",
@@ -60,3 +63,43 @@ export const LOADER_ABOUT: Record<LoaderId, string> = {
   "vortex-chain": "Vortex's own loader for its chain files.",
   kiln: "C# mods, with its own launcher.",
 };
+
+/** "v10.0.5" gives [10, 0, 5]. Trailing zeros are dropped so "1.2.4.0" equals "1.2.4". Same rules as install.rs. */
+function versionParts(v: string): number[] | null {
+  const core = v.trim().replace(/^v/i, "").match(/^\d+(\.\d+)*/)?.[0];
+  if (!core) return null;
+  const parts = core.split(".").map(Number);
+  while (parts.length > 0 && parts[parts.length - 1] === 0) parts.pop();
+  return parts;
+}
+
+/** True when `latest` is newer than `installed`. Unreadable versions are never newer. */
+export function isNewer(latest: string | null, installed: string | null): boolean {
+  const a = latest ? versionParts(latest) : null;
+  const b = installed ? versionParts(installed) : null;
+  if (!a || !b) return false;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? -1) - (b[i] ?? -1);
+    if (d !== 0) return d > 0;
+  }
+  return false;
+}
+
+/** "1.4 MB". */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} bytes`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** "Today 5:41 PM", "Yesterday 9:03 PM" or "Nov 27, 9:03 PM". */
+export function formatWhen(secs: number, now = new Date()): string {
+  const d = new Date(secs * 1000);
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  const date = d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  return `${date}, ${time}`;
+}

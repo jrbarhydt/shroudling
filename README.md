@@ -8,22 +8,22 @@ Shroudling is meant to be the one place that sorts this out, so installing mods 
 
 ## What it does today
 
-Version 0.1 only looks. It does not change your game folder.
-
 - A big Play button that starts the game through Steam.
 - Share my mods: copies a plain list of your loaders and mods to send a friend.
 - Paste a mod list: shows what you have, what you're missing, and where to find it.
 - Advanced: your mods, your loaders and the file names they use, and common problems, like a mod in the wrong folder or Vortex using symlinks.
 - Finds Enshrouded through Steam, or lets you pick the folder.
+- Installs, updates and removes the Greeneye Loader and Ultimate ASI Loader. You see every file that will change before anything happens.
+- Backs up every file it replaces or removes, keeps a log of each change, and can undo any of them, or put the game folder back to how it was before Shroudling.
 
 ## Planned
 
-- Install, update and remove loaders, with backups and an undo.
+- Install, update and remove ShroudForge, EML and Kiln too.
 - Pick DLL names so loaders don't fight over them.
 - Put each mod where its loader looks, and keep it in sync with Vortex.
 - Turn ShroudForge mods on and off without the in-game menus.
 
-Loaders are always downloaded from their official GitHub releases. Shroudling does not bundle them.
+Loaders are always downloaded from their official GitHub releases and checked against GitHub's checksum. Shroudling does not bundle them. Backups are kept in `%LOCALAPPDATA%\com.jrbarhydt.shroudling\backups`.
 
 ## Install & Run (from source)
 
@@ -64,7 +64,7 @@ npm.cmd install
 
 ### Tests & Packaging
 
-* `npm.cmd test` runs the frontend tests; `cargo test -p shroudling-core` runs the Rust tests.
+* `npm.cmd test` runs the frontend tests; `cargo test -p shroudling-core` runs the Rust tests. Add `-- --ignored` to also download the real loader releases.
 * `npm.cmd run tauri build` builds both a standalone `.exe` (`target/release/shroudling.exe`) and a Windows NSIS installer (`target/release/bundle/nsis/`).
 * GitHub Actions builds both automatically on every push and creates a draft GitHub Release for tags like `v0.1.0`.
 

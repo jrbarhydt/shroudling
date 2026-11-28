@@ -102,3 +102,60 @@ export const MOD_LOADER_LABEL: Record<ModLoader, string> = {
   "vortex-chain": "Vortex chain",
   kiln: "Kiln",
 };
+
+// Mirrors crates/core/src/changes.rs and install.rs.
+
+export interface FileState {
+  sha256: string;
+  size: number;
+  what: string | null;
+}
+
+/** One file in a change. No `before`: added. No `after`: removed. */
+export interface Step {
+  path: string;
+  before: FileState | null;
+  after: FileState | null;
+}
+
+export interface Plan {
+  id: string;
+  gameDir: string;
+  title: string;
+  done: string;
+  steps: Step[];
+  notes: string[];
+  undoes: string | null;
+}
+
+export type ChangeStatus = "applying" | "done" | "rolled-back" | "failed";
+
+export interface Change {
+  id: string;
+  gameDir: string;
+  /** Seconds since 1970. */
+  time: number;
+  title: string;
+  steps: Step[];
+  undoes: string | null;
+  status: ChangeStatus;
+  error: string | null;
+}
+
+export interface ChangeView extends Change {
+  undone: boolean;
+  unchanged: boolean[];
+}
+
+export interface History {
+  folder: string;
+  bytes: number;
+  changes: ChangeView[];
+}
+
+export interface Offer {
+  id: LoaderId;
+  name: string;
+  latest: string | null;
+  error: string | null;
+}

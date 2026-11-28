@@ -1,7 +1,7 @@
 //! Reads an Enshrouded folder and reports which loaders and mods are there. Never writes anything.
 
 use crate::fingerprint::{self, DllInfo, DllKind};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
@@ -59,7 +59,7 @@ pub struct Slot {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LoaderId {
     ShroudForge,

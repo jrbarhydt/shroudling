@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findGame, inApp, pickFolder, scanGame } from "./api";
 import { ADVANCED_PAGES, Advanced, type AdvancedPage } from "./Advanced";
 import backdrop from "./assets/backdrop.jpg";
-import { PasteDialog, ShareDialog } from "./Dialogs";
+import { PasteDialog, PlanDialog, ShareDialog } from "./Dialogs";
+import { realEngine, undoVerb, type Engine } from "./engine";
 import { Home } from "./Home";
 import { Icon } from "./icons";
 import logo from "./assets/logo.png";
+import { createMockEngine } from "./mockEngine";
 import { applyMockFix, getMockPreset, MOCK_PRESETS, SAMPLE_FRIEND_LIST, type MockPresetId } from "./mock";
 import { HEADER } from "./modlist";
 import { DEFAULT_LOOK, getAccentDown, getPalette, StyleStudio, type HomeLook } from "./StyleLab";
-import type { Finding, Report } from "./types";
+import type { Finding, History, LoaderId, Offer, Plan, Report } from "./types";
 import { TitleBar } from "./ui";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/syne";
@@ -41,7 +43,10 @@ function viewFromHash(): View {
   return ADVANCED_PAGES.includes(h) ? h : "home";
 }
 
-type Modal = { kind: "share" } | { kind: "paste"; text: string | null } | null;
+type Modal = { kind: "share" } | { kind: "paste"; text: string | null } | { kind: "plan"; plan: Plan } | null;
+
+/** A short "done" message, with a way to undo what was just done. */
+type Notice = { text: string; changeId: string; verb: "Undo" | "Redo" };
 
 export default function App() {
   const [dir, setDir] = useState<string | null>(null);
@@ -57,6 +62,19 @@ export default function App() {
   const [look, setLook] = useState<HomeLook>(DEFAULT_LOOK);
   const [labOpen, setLabOpen] = useState(false);
   const scanning = useRef(false);
+  const [offers, setOffers] = useState<Offer[] | null>(null);
+  const [changeLog, setChangeLog] = useState<History | null>(null);
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const reportRef = useRef(report);
+  reportRef.current = report;
+
+  // The real engine changes the game folder through Rust. Dev presets and the browser preview get a pretend one.
+  const engine = useMemo<Engine | null>(() => {
+    if (!dir) return null;
+    if (mockId || !inApp) return createMockEngine(() => reportRef.current!, setReport);
+    return realEngine(dir);
+  }, [dir, mockId]);
 
   const setView = (v: View) => {
     setViewState(v);
@@ -213,6 +231,75 @@ export default function App() {
     return true;
   };
 
+  // A new folder or preset starts with a fresh log and update check.
+  useEffect(() => {
+    setOffers(null);
+    setChangeLog(null);
+    setNotice(null);
+  }, [engine]);
+
+  // Ask GitHub for the latest loader versions once, when the Loaders page is first opened.
+  useEffect(() => {
+    if (!engine || view !== "loaders" || offers) return;
+    let live = true;
+    engine.offers().then((o) => live && setOffers(o), () => live && setOffers([]));
+    return () => {
+      live = false;
+    };
+  }, [engine, view, offers]);
+
+  const refreshHistory = useCallback(async () => {
+    if (!engine) return;
+    try {
+      setChangeLog(await engine.history());
+    } catch (e) {
+      setError(String(e));
+    }
+  }, [engine]);
+
+  useEffect(() => {
+    if (view === "backups") refreshHistory();
+  }, [view, refreshHistory]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 10_000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  /** Builds a plan (downloading if needed) and shows it. Nothing changes until it is confirmed. */
+  const prepare = async (key: string, make: (e: Engine) => Promise<Plan>) => {
+    if (!engine || preparing) return;
+    setPreparing(key);
+    setError(null);
+    setNotice(null);
+    try {
+      setModal({ kind: "plan", plan: await make(engine) });
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setPreparing(null);
+    }
+  };
+
+  const confirmPlan = async (plan: Plan) => {
+    if (!engine || !dir) return;
+    try {
+      const change = await engine.apply(plan);
+      setModal(null);
+      setNotice({ text: change.title + ".", changeId: change.id, verb: undoVerb(change) });
+    } finally {
+      // Look again either way: a failed change may still have been logged.
+      if (!mockId && inApp) await load(dir, true);
+      await refreshHistory();
+    }
+  };
+
+  const install = (id: LoaderId) => prepare("install:" + id, (e) => e.planInstall(id));
+  const remove = (id: LoaderId) => prepare("remove:" + id, (e) => e.planRemove(id));
+  const undo = (changeId: string) => prepare("undo:" + changeId, (e) => e.planUndo(changeId));
+  const restoreAll = () => prepare("restore-all", (e) => e.planRestoreAll());
+
   const closeModal = useCallback(() => setModal(null), []);
 
   const openSampleCompare = () => {
@@ -284,6 +371,13 @@ export default function App() {
           onRescan={rescan}
           onFix={fixOne}
           onFixAll={async () => { await fixAll(); }}
+          offers={offers}
+          history={changeLog}
+          preparing={preparing}
+          onInstall={install}
+          onRemove={remove}
+          onUndo={undo}
+          onRestoreAll={restoreAll}
         />
       )}
 
@@ -297,6 +391,20 @@ export default function App() {
         </div>
       )}
 
+      {notice && !error && (
+        <div className="toast ok" role="status">
+          <Icon name="check" />
+          <span>{notice.text}</span>
+          <button className="link" onClick={() => undo(notice.changeId)} disabled={preparing !== null}>
+            {notice.verb}
+          </button>
+          <button className="icon-button" onClick={() => setNotice(null)} aria-label="Dismiss">
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+
+      {modal?.kind === "plan" && <PlanDialog plan={modal.plan} gameRunning={report.gameRunning} onConfirm={confirmPlan} onClose={closeModal} />}
       {modal?.kind === "share" && <ShareDialog report={report} onClose={closeModal} />}
       {modal?.kind === "paste" && <PasteDialog report={report} initial={modal.text} onClose={closeModal} />}
       {IS_DEV && <StyleStudio open={labOpen} look={look} onChange={setLook} onClose={() => setLabOpen(false)} />}
