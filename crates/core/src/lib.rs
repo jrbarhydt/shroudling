@@ -6,6 +6,7 @@ pub mod fingerprint;
 pub mod fixes;
 pub mod github;
 pub mod install;
+pub mod kiln;
 pub mod scan;
 pub mod steam;
 

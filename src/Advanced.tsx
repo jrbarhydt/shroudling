@@ -230,6 +230,10 @@ function LoadersPage({ report, ...actions }: { report: Report } & LoaderActions)
   const sfInstalled = report.loaders.some((l) => l.id === "shroud-forge" && l.installed);
   const canInstall = (l: Loader) => INSTALLABLE.includes(l.id) && !(l.id === "eml" && sfInstalled);
   const shown = report.loaders.filter((l) => l.installed || canInstall(l));
+  const hint = (l: Loader) =>
+    l.id === "kiln" && !l.installed && sfInstalled
+      ? "Installing Kiln replaces ShroudForge's dinput8.dll. Kiln then runs your ShroudForge mods too, and Undo in Backups switches back."
+      : null;
   const others = report.loaders.filter((l) => !l.installed && !canInstall(l));
   const sfVersion = report.loaders.find((l) => l.id === "shroud-forge")?.version ?? null;
   return (
@@ -240,7 +244,7 @@ function LoadersPage({ report, ...actions }: { report: Report } & LoaderActions)
       <p className="lede">Loaders start your mods. Shroudling installs them from their official GitHub pages.</p>
       <div className="cards">
         {shown.map((l) => (
-          <LoaderCard key={l.id} l={l} mods={modsStartedBy(l, report.mods)} {...actions} />
+          <LoaderCard key={l.id} l={l} mods={modsStartedBy(l, report.mods)} hint={hint(l)} {...actions} />
         ))}
       </div>
       {others.length > 0 && (
@@ -286,7 +290,7 @@ function LoadersPage({ report, ...actions }: { report: Report } & LoaderActions)
   );
 }
 
-function LoaderCard({ l, mods, offers, preparing, onInstall, onRemove }: { l: Loader; mods: number } & LoaderActions) {
+function LoaderCard({ l, mods, hint, offers, preparing, onInstall, onRemove }: { l: Loader; mods: number; hint: string | null } & LoaderActions) {
   const installable = INSTALLABLE.includes(l.id);
   const offer = offers?.find((o) => o.id === l.id);
   const latest = offer?.latest ?? null;
@@ -333,6 +337,7 @@ function LoaderCard({ l, mods, offers, preparing, onInstall, onRemove }: { l: Lo
       {l.notes.map((n) => (
         <p key={n} className="note">{n}</p>
       ))}
+      {hint && <p className="note">{hint}</p>}
       {installable && offer?.error && <p className="muted small">Couldn't check for updates. {offer.error}</p>}
       <div className="card-actions">
         {installable && (!l.installed || !l.complete || update) && (

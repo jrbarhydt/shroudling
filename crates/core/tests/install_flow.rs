@@ -45,7 +45,7 @@ fn install_update_remove_and_undo_greeneye() {
     assert_eq!(fs::read(game.join("dbgcore.dll")).unwrap(), greeneye("b"));
 
     // Remove: says the mod will stop loading, and leaves the mod alone.
-    let p = plan_remove_from(&game, &scan(&game), item).unwrap();
+    let p = plan_remove_from(&store, &game, &scan(&game), item).unwrap();
     assert!(p.notes.iter().any(|n| n.contains("1 mod")));
     let removed = apply(&store, &game, &p).unwrap();
     assert!(!game.join("dbgcore.dll").exists());
@@ -86,6 +86,9 @@ fn real_releases_download_and_plan() {
         let p = if let Download::Package(_) = item.download {
             let zip = fetch_package(item, &release).unwrap();
             plan_package(&store, &game, &scan(&game), item, &release.version(), &zip).unwrap()
+        } else if let Download::Runtime(_) = item.download {
+            let zip = fetch_package(item, &release).unwrap();
+            shroudling_core::kiln::plan_install(&store, &game, &scan(&game), item, &release.version(), &zip).unwrap()
         } else {
             let bytes = fetch(item, &release, item.names[0]).unwrap();
             let p = plan_install_bytes(&store, &game, &scan(&game), item, &release.version(), &bytes).unwrap();

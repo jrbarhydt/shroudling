@@ -11,5 +11,8 @@ describe("isNewer", () => {
     expect(isNewer("1.2.4.1", "1.2.4")).toBe(true);
     expect(isNewer("nightly", "1.0")).toBe(false);
     expect(isNewer("1.2.4", null)).toBe(false);
+    expect(isNewer("0.2.0-dev.31.31", "0.2.0-dev.31.30")).toBe(true);
+    expect(isNewer("0.2.0-dev.31.31", "0.2.0-dev.31.31")).toBe(false);
+    expect(isNewer("1.8.0 (build 1)", "1.7.9 (build 42095151546)")).toBe(true);
   });
 });

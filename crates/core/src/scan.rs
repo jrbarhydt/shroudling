@@ -26,6 +26,8 @@ pub const PROXY_NAMES: &[&str] = &[
     "xinput1_3",
     "xinput1_4",
     "bcrypt",
+    // Where Kiln's installer puts Ultimate ASI Loader when it takes dinput8.dll.
+    "xinput9_1_0",
 ];
 
 /// How sure we are that the game loads a DLL under this name on its own.
@@ -525,7 +527,7 @@ fn build_loaders(game: &Path, slots: &[Slot], mods: &[ModEntry]) -> Vec<Loader> 
     let ual = slots_of(slots, DllKind::Ual);
     let mut ual_notes = vec![];
     for s in &ual {
-        if s.loaded_by_game == LoadedByGame::Uncertain {
+        if ual_at_risk(slots, s) {
             if sf_bootstrap {
                 ual_notes.push(format!(
                     "{} only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading.",
@@ -549,16 +551,25 @@ fn build_loaders(game: &Path, slots: &[Slot], mods: &[ModEntry]) -> Vec<Loader> 
         notes: ual_notes,
     });
 
-    // Kiln: a C# mod framework with its own launcher.
-    let kiln_core = game.join("kiln").join("kiln-core.dll");
+    // Kiln: its dinput8.dll plus the kiln folder. It runs C# mods and mods made for other loaders.
+    let kiln_installed = game.join("kiln").join("kiln-core.dll").is_file();
+    let kiln_proxy = slots_of(slots, DllKind::Kiln);
+    let mut kiln_files = names(kiln_proxy.clone());
+    if kiln_installed {
+        kiln_files.push("kiln\\".into());
+    }
     loaders.push(Loader {
         id: LoaderId::Kiln,
         name: "Kiln".into(),
-        installed: kiln_core.is_file(),
-        complete: kiln_core.is_file(),
-        version: fs::read(&kiln_core).ok().and_then(|b| fingerprint::inspect(&b).version),
-        files: if kiln_core.is_file() { vec!["kiln\\kiln-core.dll".into()] } else { vec![] },
-        notes: if kiln_core.is_file() { vec!["Kiln comes with its own launcher. Follow Kiln's instructions for starting the game.".into()] } else { vec![] },
+        installed: kiln_installed,
+        complete: kiln_installed && !kiln_proxy.is_empty(),
+        version: kiln_proxy.first().and_then(|s| s.info.as_ref()?.version.clone()),
+        files: kiln_files,
+        notes: if kiln_installed && kiln_proxy.is_empty() {
+            vec!["dinput8.dll is not Kiln's, so Kiln will not start.".into()]
+        } else {
+            vec![]
+        },
     });
 
     // Vortex's chain loader (its own dinput8.dll).
@@ -573,6 +584,12 @@ fn build_loaders(game: &Path, slots: &[Slot], mods: &[ModEntry]) -> Vec<Loader> 
         notes: vec![],
     });
     loaders
+}
+
+/// Ultimate ASI Loader under a name the game may not load on its own. Kiln starts it under xinput9_1_0.dll.
+fn ual_at_risk(slots: &[Slot], s: &Slot) -> bool {
+    let kiln_starts_it = s.name == "xinput9_1_0" && slot_kind(slots, "dinput8") == Some(DllKind::Kiln);
+    s.loaded_by_game == LoadedByGame::Uncertain && !kiln_starts_it
 }
 
 fn finding(
@@ -635,7 +652,9 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
             }
         }
     }
-    if r.mods.iter().any(|m| m.loader == ModLoader::Greeneye) && !ge.installed {
+    // Kiln runs Greeneye mods itself.
+    let kiln = loader(LoaderId::Kiln);
+    if r.mods.iter().any(|m| m.loader == ModLoader::Greeneye) && !ge.installed && !kiln.complete {
         out.push(finding(
             Level::Problem,
             "greeneye-missing",
@@ -672,13 +691,24 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
         }
     }
 
-    if r.mods.iter().any(|m| m.loader == ModLoader::Kiln) && !loader(LoaderId::Kiln).installed {
-        out.push(finding(
-            Level::Problem,
-            "kiln-missing",
-            "Kiln mods are installed, but Kiln is not",
-            "Mods in kiln\\mods need Kiln and its launcher.",
-        ));
+    if r.mods.iter().any(|m| m.loader == ModLoader::Kiln) && !kiln.installed {
+        let detail = if sf.installed {
+            "Mods in kiln\\mods need Kiln. Installing it replaces ShroudForge's dinput8.dll, and Kiln runs your ShroudForge mods too."
+        } else {
+            "Mods in kiln\\mods need Kiln."
+        };
+        out.push(finding(Level::Problem, "kiln-missing", "Kiln mods are installed, but Kiln is not", detail).fixable(None));
+    }
+    if kiln.installed && !kiln.complete {
+        out.push(
+            finding(
+                Level::Problem,
+                "kiln-incomplete",
+                "Kiln is not starting",
+                "dinput8.dll is not Kiln's, so Kiln and its mods don't start. Repairing Kiln puts its dinput8.dll back.",
+            )
+            .fixable(None),
+        );
     }
 
     // .asi files with no ASI loader.
@@ -695,7 +725,7 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
     let better = crate::install::reliable_ual_name(r, &[]);
     let uncertain = slots_of(&r.slots, DllKind::Ual)
         .into_iter()
-        .filter(|s| s.loaded_by_game == LoadedByGame::Uncertain);
+        .filter(|s| ual_at_risk(&r.slots, s));
     for (s, note) in uncertain.zip(&loader(LoaderId::Ual).notes) {
         let f = finding(Level::Warning, "ual-slot", "Ultimate ASI Loader may not load", note.clone());
         out.push(match better {

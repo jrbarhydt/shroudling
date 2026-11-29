@@ -5,7 +5,21 @@ import type { Engine } from "./engine";
 import type { Change, ChangeView, DllInfo, DllKind, FileState, LoadedByGame, LoaderId, Plan, Report, Slot, Step } from "./types";
 import { KIND_LABEL } from "./types";
 
-type Item = { id: LoaderId; name: string; kind: DllKind; product: string; latest: string; starts: string; names: string[]; package?: string[] };
+type Item = {
+  id: LoaderId;
+  name: string;
+  kind: DllKind;
+  product: string;
+  latest: string;
+  starts: string;
+  names: string[];
+  package?: string[];
+  /** Kiln: a few of its runtime files (kiln.rs installs about 700). */
+  runtime?: string[];
+};
+
+/** Where Kiln's installer puts Ultimate ASI Loader when it takes dinput8.dll. */
+const UAL_UNDER_KILN = "xinput9_1_0";
 
 const CATALOG: Item[] = [
   {
@@ -29,6 +43,23 @@ const CATALOG: Item[] = [
     latest: "10.1.0",
     starts: "asi",
     names: ["dinput8", "winmm", "version", "winhttp", "wininet", "dsound", "dxgi", "d3d11", "d3d12", "xinput1_3", "xinput1_4"],
+  },
+  {
+    id: "kiln",
+    name: "Kiln",
+    kind: "kiln",
+    product: "Kiln",
+    latest: "0.2.0-dev.31.31",
+    starts: "kiln",
+    names: ["dinput8"],
+    runtime: [
+      "kiln\\kiln-core.dll",
+      "kiln\\host\\Kiln.Host.dll",
+      "kiln\\services\\kiln-services.dll",
+      "kiln\\plugins\\kiln-greeneye.dll",
+      "kiln\\plugins\\shroudforge\\shroudforge-runtime.dll",
+      "kiln\\kiln.json",
+    ],
   },
 ];
 
@@ -94,6 +125,10 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       modFiles.set(path.toLowerCase(), fakeFile(path));
     }
   }
+  const kilnItem = CATALOG.find((c) => c.id === "kiln")!;
+  if (base.loaders.some((l) => l.id === "kiln" && l.installed)) {
+    for (const p of kilnItem.runtime ?? []) modFiles.set(p.toLowerCase(), fakeFile(p));
+  }
   const filesUnder = (dir: string) => [...modFiles.keys()].filter((k) => k.startsWith(dir.toLowerCase() + "\\"));
   /** A free file name Ultimate ASI Loader answers to, skipping `taken`. */
   const ualName = (r: Report, reliable: boolean, taken: string[] = []) =>
@@ -138,12 +173,20 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       }
     }
     const sfDir = filesUnder("shroudforge").length > 0;
+    const kilnIn = modFiles.has("kiln\\kiln-core.dll");
+    const kilnProxy = slots.some((s) => s.name === "dinput8" && s.info?.kind === "kiln");
+    const ualAtRisk = (s: Slot) => s.loadedByGame === "uncertain" && !(s.name === UAL_UNDER_KILN && kilnProxy);
     const sf = sfDir && slots.some((s) => s.name === "winmm" && s.info?.kind === "shroud-forge");
     const loaders = r.loaders.map((l) => {
       const item = CATALOG.find((c) => c.id === l.id);
       if (!item) return l;
       const mine = slots.filter((s) => s.info?.kind === item.kind);
       const files = mine.map((s) => s.file);
+      if (item.runtime) {
+        const notes = kilnIn && !kilnProxy ? ["dinput8.dll is not Kiln's, so Kiln will not start."] : [];
+        const version = mine[0]?.info?.version ?? null;
+        return { ...l, installed: kilnIn, complete: kilnIn && kilnProxy, version, files: kilnIn ? [...files, "kiln\\"] : files, notes };
+      }
       if (item.package) {
         const installed = mine.length > 0 || sfDir;
         const version = installed ? (mine.find((s) => s.info?.version)?.info?.version ?? l.version) : null;
@@ -153,7 +196,7 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
         item.id !== "ual"
           ? []
           : mine
-              .filter((s) => s.loadedByGame === "uncertain")
+              .filter(ualAtRisk)
               .map((s) =>
                 sf
                   ? `${s.file} only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading.`
@@ -168,7 +211,8 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
     };
     // Start from the preset's findings each time, so undo brings them back.
     const findings = base.findings.filter((f) => {
-      if (f.code === "greeneye-missing") return !has("greeneye");
+      if (f.code === "greeneye-missing") return !has("greeneye") && !(kilnIn && kilnProxy);
+      if (f.code === "kiln-missing" || f.code === "kiln-incomplete") return false;
       if (f.code === "asi-without-ual") return !has("ual");
       if (f.code === "ual-slot") return false;
       if (f.code === "greeneye-mod-misplaced") return !copied(f.subject);
@@ -179,8 +223,32 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
     const next = { ...r, slots, mods, loaders, findings };
     const better = ualName(next, true);
     const ualNotes = loaders.find((l) => l.id === "ual")?.notes ?? [];
+    // Kiln, worked out again like scan.rs does.
+    if (mods.some((m) => m.loader === "kiln") && !kilnIn) {
+      const sfIn = loaders.some((l) => l.id === "shroud-forge" && l.installed);
+      findings.push({
+        level: "problem",
+        code: "kiln-missing",
+        title: "Kiln mods are installed, but Kiln is not",
+        detail: sfIn
+          ? "Mods in kiln\\mods need Kiln. Installing it replaces ShroudForge's dinput8.dll, and Kiln runs your ShroudForge mods too."
+          : "Mods in kiln\\mods need Kiln.",
+        subject: null,
+        fixable: true,
+      });
+    }
+    if (kilnIn && !kilnProxy) {
+      findings.push({
+        level: "problem",
+        code: "kiln-incomplete",
+        title: "Kiln is not starting",
+        detail: "dinput8.dll is not Kiln's, so Kiln and its mods don't start. Repairing Kiln puts its dinput8.dll back.",
+        subject: null,
+        fixable: true,
+      });
+    }
     slots
-      .filter((s) => s.info?.kind === "ual" && s.loadedByGame === "uncertain")
+      .filter((s) => s.info?.kind === "ual" && ualAtRisk(s))
       .forEach((s, i) =>
         findings.push({
           level: "warning",
@@ -219,17 +287,49 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
 
     async planInstall(id) {
       const item = need(id);
-      await wait(item.package ? 1600 : 900);
+      await wait(item.package || item.runtime ? 1600 : 900);
       const r = getReport();
       const version = item.latest;
       const info: DllInfo = { kind: item.kind, product: item.product, version, sha256: fakeSha(item.id + version), size: 400_000 };
       files.set(info.sha256, info);
       const after: FileState = { sha256: info.sha256, size: info.size, what: `${item.name} ${version}` };
       const installedVersion = r.loaders.find((l) => l.id === item.id)?.version;
+      const broken = r.loaders.some((l) => l.id === item.id && l.installed && !l.complete);
       const titles = (installed: string | null | undefined): [string, string] => {
+        if (broken) return [`Repair ${item.name} ${version}`, `Repaired ${item.name} ${version}`];
         if (installed === version) return [`Reinstall ${item.name} ${version}`, `Reinstalled ${item.name} ${version}`];
         return [`Update ${item.name} to ${version}`, `Updated ${item.name} to ${version}`];
       };
+
+      if (item.runtime) {
+        // Kiln: follows kiln.rs. What is on dinput8.dll now decides what happens to it.
+        const notes: string[] = [];
+        const targets: [string, FileState | null][] = [];
+        const chain: string[] = [];
+        const proxy = r.slots.find((s) => s.name === "dinput8");
+        const kind = proxy?.info?.kind;
+        if (proxy && kind === "shroud-forge") {
+          notes.push("ShroudForge's dinput8.dll is replaced by Kiln's. ShroudForge's other files stay, and Kiln runs your ShroudForge mods.");
+        } else if (proxy && kind === "ual" && !r.slots.some((s) => s.name === UAL_UNDER_KILN)) {
+          targets.push([`${UAL_UNDER_KILN}.dll`, stateOf(proxy)]);
+          chain.push(`..\\${UAL_UNDER_KILN}.dll`);
+          notes.push(`Ultimate ASI Loader moves from dinput8.dll to ${UAL_UNDER_KILN}.dll, and Kiln starts it from there.`);
+        } else if (proxy && kind !== "kiln") {
+          targets.push(["kiln\\chain\\unknown-dinput8.dll", stateOf(proxy)]);
+          chain.push("chain\\unknown-dinput8.dll");
+          notes.push(`${kind && kind !== "unknown" ? KIND_LABEL[kind] : "The dinput8.dll there now"} moves to kiln\\chain\\unknown-dinput8.dll, and Kiln starts it from there.`);
+        }
+        targets.push(["dinput8.dll", { ...after, what: `Kiln ${version}` }]);
+        for (const p of item.runtime) {
+          if (p.endsWith("kiln.json") && modFiles.has(p.toLowerCase())) continue;
+          targets.push([p, fakeFile(p + version)]);
+        }
+        if (chain.length > 0) targets.push(["kiln\\chain.ini", fakeFile("chain.ini " + chain.join(" "))]);
+        const installed = r.loaders.some((l) => l.id === "kiln" && l.installed);
+        notes.push(installed ? "Kiln's settings stay as they are." : "Kiln is a pre-release. If something doesn't work, undo this in Backups to go back.");
+        const [title, done] = installed ? titles(installedVersion) : [`Install Kiln ${version}`, `Installed Kiln ${version}`];
+        return plan(title, done, targets, notes);
+      }
 
       if (item.package) {
         const notes: string[] = [];
@@ -288,8 +388,35 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       const item = need(id);
       await wait(200);
       const r = getReport();
-      const targets: [string, FileState | null][] = r.slots.filter((s) => s.info?.kind === item.kind).map((s) => [s.file, null]);
+      const targets: [string, FileState | null][] = [];
       const notes: string[] = [];
+      if (item.runtime) {
+        // Kiln: a loader it moved aside goes back to dinput8.dll; its folder goes except kiln\mods.
+        const proxy = r.slots.find((s) => s.name === "dinput8" && s.info?.kind === "kiln");
+        if (proxy) {
+          const ual = r.slots.find((s) => s.name === UAL_UNDER_KILN && s.info?.kind === "ual");
+          const chained = modFiles.get("kiln\\chain\\unknown-dinput8.dll");
+          if (ual) {
+            targets.push(["dinput8.dll", stateOf(ual)], [ual.file, null]);
+            notes.push(`${ual.file} goes back to dinput8.dll.`);
+          } else if (chained) {
+            targets.push(["dinput8.dll", chained]);
+            notes.push("kiln\\chain\\unknown-dinput8.dll goes back to dinput8.dll.");
+          } else {
+            targets.push(["dinput8.dll", null]);
+            if (r.loaders.some((l) => l.id === "shroud-forge" && l.installed)) {
+              notes.push("ShroudForge's dinput8.dll isn't put back by this. Repair ShroudForge afterwards, or undo the Kiln install in Backups.");
+            }
+          }
+        }
+        for (const p of filesUnder("kiln").filter((k) => !k.startsWith("kiln\\mods\\"))) targets.push([p, null]);
+        if (targets.length === 0) throw "Kiln is not installed.";
+        notes.push("Everything in the kiln folder goes, except your mods in kiln\\mods. It's all backed up.");
+        const n = r.mods.filter((m) => m.loader === "kiln").length;
+        if (n > 0) notes.push(n === 1 ? "1 mod needs it and will stop loading." : `${n} mods need it and will stop loading.`);
+        return plan("Remove Kiln", "Removed Kiln", targets, notes);
+      }
+      targets.push(...r.slots.filter((s) => s.info?.kind === item.kind).map((s): [string, null] => [s.file, null]));
       if (item.package && filesUnder("shroudforge").length > 0) {
         for (const p of filesUnder("shroudforge")) targets.push([p, null]);
         notes.push("Everything in the shroudforge folder goes too, including its settings. It's all backed up.");
@@ -303,8 +430,8 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
     async planFixes(findings) {
       const pieces: { title: string; targets: [string, FileState | null][]; notes: string[] }[] = [];
       for (const f of findings.filter((x) => x.fixable)) {
-        if (f.code === "greeneye-missing" || f.code === "asi-without-ual") {
-          const p = await engine.planInstall(f.code === "greeneye-missing" ? "greeneye" : "ual");
+        if (["greeneye-missing", "asi-without-ual", "kiln-missing", "kiln-incomplete"].includes(f.code)) {
+          const p = await engine.planInstall(f.code === "greeneye-missing" ? "greeneye" : f.code === "asi-without-ual" ? "ual" : "kiln");
           pieces.push({ title: p.title, targets: p.steps.map((s) => [s.path, s.after]), notes: p.notes });
         } else if (f.code === "greeneye-mod-misplaced" && f.subject) {
           const m = getReport().mods.find((x) => x.path === f.subject);
@@ -337,7 +464,7 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       await wait(300);
       if (pieces.length === 0) throw "Nothing here can be fixed automatically.";
       const one = pieces.length === 1 ? pieces[0].title : null;
-      const past: [RegExp, string][] = [[/^Install /, "Installed "], [/^Copy /, "Copied "], [/^Move /, "Moved "], [/^Remove /, "Removed "]];
+      const past: [RegExp, string][] = [[/^Install /, "Installed "], [/^Copy /, "Copied "], [/^Move /, "Moved "], [/^Remove /, "Removed "], [/^Repair /, "Repaired "]];
       const done = one ? past.reduce((t, [a, b]) => t.replace(a, b), one) : `Fixed ${pieces.length} problems`;
       return plan(one ?? `Fix ${pieces.length} problems`, done, pieces.flatMap((p) => p.targets), pieces.flatMap((p) => p.notes));
     },

@@ -10,6 +10,7 @@ export type MockPresetId =
   | "empty"
   | "needs-loaders"
   | "weak-ual"
+  | "kiln-switch"
   | "welcome-none"
   | "welcome-multi";
 
@@ -137,9 +138,9 @@ const SHOWCASE_REPORT: Report = {
       name: "Kiln",
       installed: true,
       complete: false,
-      version: "0.9.2",
-      files: ["kiln\\Kiln.exe"],
-      notes: ["Missing kiln_runtime.dll. Reinstall Kiln before launching C# mods."],
+      version: null,
+      files: ["kiln\\"],
+      notes: ["dinput8.dll is not Kiln's, so Kiln will not start."],
     },
     {
       id: "vortex-chain",
@@ -324,6 +325,14 @@ const SHOWCASE_REPORT: Report = {
       fixable: false,
     },
     {
+      level: "problem",
+      code: "kiln-incomplete",
+      title: "Kiln is not starting",
+      detail: "dinput8.dll is not Kiln's, so Kiln and its mods don't start. Repairing Kiln puts its dinput8.dll back.",
+      subject: null,
+      fixable: true,
+    },
+    {
       level: "info",
       code: "loose-download",
       title: "A ShroudForge download is unpacked in the game folder",
@@ -400,6 +409,22 @@ const NEEDS_LOADERS_REPORT: Report = {
   ],
 };
 
+/** ShroudForge plus a Kiln mod, but no Kiln: Fix switches to Kiln. */
+const KILN_SWITCH_REPORT: Report = {
+  ...CLEAN_REPORT,
+  mods: [...CLEAN_REPORT.mods, SHOWCASE_REPORT.mods.find((m) => m.loader === "kiln")!],
+  findings: [
+    {
+      level: "problem",
+      code: "kiln-missing",
+      title: "Kiln mods are installed, but Kiln is not",
+      detail: "Mods in kiln\\mods need Kiln. Installing it replaces ShroudForge's dinput8.dll, and Kiln runs your ShroudForge mods too.",
+      subject: null,
+      fixable: true,
+    },
+  ],
+};
+
 /** Ultimate ASI Loader under a name the game may not load, with no ShroudForge to help. */
 const WEAK_UAL_REPORT: Report = {
   ...EMPTY_REPORT,
@@ -458,6 +483,12 @@ export const MOCK_PRESETS: MockPreset[] = [
     label: "UAL on version.dll",
     hint: "Ultimate ASI Loader under a name the game may not load, so Fix moves it",
     report: WEAK_UAL_REPORT,
+  },
+  {
+    id: "kiln-switch",
+    label: "Kiln mods, no Kiln",
+    hint: "ShroudForge setup with a Kiln mod, so Fix switches to Kiln",
+    report: KILN_SWITCH_REPORT,
   },
   {
     id: "welcome-none",

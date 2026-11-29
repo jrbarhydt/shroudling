@@ -13,6 +13,7 @@ pub enum DllKind {
     Greeneye,
     Ual,
     VortexChainHost,
+    Kiln,
     InventoryLock,
     Shroudtopia,
     GreeneyeMod,
@@ -27,6 +28,7 @@ impl DllKind {
             DllKind::Greeneye => "Greeneye Loader",
             DllKind::Ual => "Ultimate ASI Loader",
             DllKind::VortexChainHost => "Vortex chain loader",
+            DllKind::Kiln => "Kiln",
             DllKind::InventoryLock => "InventoryLock",
             DllKind::Shroudtopia => "Shroudtopia",
             DllKind::GreeneyeMod => "Greeneye mod",
@@ -110,7 +112,9 @@ pub fn inspect(bytes: &[u8]) -> DllInfo {
     };
     let product_is = |s: &str| product.as_deref().is_some_and(|p| p.contains(s));
 
-    let kind = if product_is("Greeneye Loader") || has_wide(bytes, "Greeneye Loader") {
+    let kind = if has(bytes, "KilnProxyInfo") {
+        DllKind::Kiln
+    } else if product_is("Greeneye Loader") || has_wide(bytes, "Greeneye Loader") {
         DllKind::Greeneye
     } else if product_is("Ultimate-ASI-Loader") || product_is("Ultimate ASI Loader") || has_wide(bytes, "Ultimate-ASI-Loader") {
         DllKind::Ual
@@ -130,6 +134,12 @@ pub fn inspect(bytes: &[u8]) -> DllInfo {
         DllKind::Unknown
     };
 
+    // Kiln's DLLs have no version resource, but its proxy carries its version as text.
+    let version = match kind {
+        DllKind::Kiln => version.or_else(|| dev_version(bytes)),
+        _ => version,
+    };
+
     // The Greeneye loader's own FileVersion is reliable; others may lack one.
     DllInfo {
         kind,
@@ -138,6 +148,17 @@ pub fn inspect(bytes: &[u8]) -> DllInfo {
         sha256: sha256_hex(bytes),
         size: bytes.len() as u64,
     }
+}
+
+/// The first "1.2.3-dev.4.5" style version written in the file as text.
+fn dev_version(bytes: &[u8]) -> Option<String> {
+    let mark = b"-dev.";
+    let at = memmem::find(bytes, mark)?;
+    let ok = |c: u8| c.is_ascii_digit() || c == b'.';
+    let start = (0..at).rev().take_while(|&i| ok(bytes[i])).last()?;
+    let end = (at + mark.len()..bytes.len()).take_while(|&i| ok(bytes[i])).last()? + 1;
+    let v = std::str::from_utf8(&bytes[start..end]).ok()?.trim_matches('.');
+    v.split('-').next().is_some_and(|core| core.split('.').count() == 3).then(|| v.to_string())
 }
 
 #[cfg(test)]
@@ -174,6 +195,13 @@ mod tests {
             .flat_map(|c| c.to_le_bytes())
             .collect();
         assert_eq!(inspect(&wide).kind, DllKind::Greeneye);
+    }
+
+    #[test]
+    fn kiln_proxy_and_its_version() {
+        let info = inspect(b"|KilnProxyInfo| x 0.2.0-dev.31.31| more");
+        assert_eq!(info.kind, DllKind::Kiln);
+        assert_eq!(info.version.as_deref(), Some("0.2.0-dev.31.31"));
     }
 
     #[test]

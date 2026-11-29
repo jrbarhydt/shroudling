@@ -75,6 +75,8 @@ fn piece(store: &Store, game: &Path, report: &Report, key: &FixKey) -> Result<Pi
     match key.code.as_str() {
         "greeneye-missing" => Ok(install::plan_install(store, game, LoaderId::Greeneye)?.into()),
         "asi-without-ual" => Ok(install::plan_install(store, game, LoaderId::Ual)?.into()),
+        // Installing Kiln again over a broken install repairs it.
+        "kiln-missing" | "kiln-incomplete" => Ok(install::plan_install(store, game, LoaderId::Kiln)?.into()),
 
         // A Greeneye mod sitting where ShroudForge reads: put a copy where the Greeneye Loader reads.
         // The original stays, because Vortex manages it.
@@ -181,6 +183,7 @@ fn done_title(title: &str) -> String {
         ("Update ", "Updated "),
         ("Move ", "Moved "),
         ("Remove ", "Removed "),
+        ("Repair ", "Repaired "),
     ] {
         if let Some(rest) = title.strip_prefix(now) {
             return format!("{past}{rest}");

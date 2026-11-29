@@ -6,6 +6,7 @@ export type DllKind =
   | "greeneye"
   | "ual"
   | "vortex-chain-host"
+  | "kiln"
   | "inventory-lock"
   | "shroudtopia"
   | "greeneye-mod"
@@ -93,6 +94,7 @@ export const KIND_LABEL: Record<DllKind, string> = {
   greeneye: "Greeneye Loader",
   ual: "Ultimate ASI Loader",
   "vortex-chain-host": "Vortex chain loader",
+  kiln: "Kiln",
   "inventory-lock": "InventoryLock",
   shroudtopia: "Shroudtopia",
   "greeneye-mod": "Greeneye mod",

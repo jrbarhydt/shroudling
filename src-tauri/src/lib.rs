@@ -83,9 +83,9 @@ async fn plan_install(app: tauri::AppHandle, plans: tauri::State<'_, Plans>, dir
 
 /// Previews removing a loader. Changes nothing.
 #[tauri::command]
-async fn plan_remove(plans: tauri::State<'_, Plans>, dir: String, id: LoaderId) -> Result<Plan, String> {
-    let path = game_dir(&dir)?;
-    let plan = background(move || install::plan_remove(&path, id)).await?;
+async fn plan_remove(app: tauri::AppHandle, plans: tauri::State<'_, Plans>, dir: String, id: LoaderId) -> Result<Plan, String> {
+    let (path, store) = (game_dir(&dir)?, store(&app)?);
+    let plan = background(move || install::plan_remove(&store, &path, id)).await?;
     Ok(remember(&plans, plan))
 }
 

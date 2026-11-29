@@ -5,7 +5,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 /// Downloads bigger than this are refused.
-const MAX_DOWNLOAD: u64 = 128 * 1024 * 1024;
+const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Release {
@@ -64,18 +64,45 @@ fn net_error(e: ureq::Error) -> String {
     }
 }
 
-/// The newest release that is not a draft or pre-release. `repo` is "owner/name".
-pub fn latest_release(repo: &str) -> Result<Release, String> {
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, ureq::Error> {
     let text = agent()
-        .get(&url)
+        .get(url)
         .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(net_error)?
+        .call()?
         .body_mut()
-        .read_to_string()
-        .map_err(net_error)?;
-    serde_json::from_str(&text).map_err(|e| format!("GitHub's answer didn't make sense ({e})."))
+        .read_to_string()?;
+    serde_json::from_str(&text).map_err(|e| ureq::Error::BadUri(format!("GitHub's answer didn't make sense ({e})")))
+}
+
+/// A test build rather than a release: a beta, release candidate or alpha.
+pub fn is_test_build(tag: &str) -> bool {
+    let t = tag.to_lowercase();
+    ["beta", "-rc", "alpha"].iter().any(|w| t.contains(w))
+}
+
+/// The newest release that is not a draft or pre-release. `repo` is "owner/name".
+/// A project that marks every release as a pre-release (Kiln) gets its newest one that isn't a test build.
+pub fn latest_release(repo: &str) -> Result<Release, String> {
+    match get_json::<Release>(&format!("https://api.github.com/repos/{repo}/releases/latest")) {
+        Ok(r) => Ok(r),
+        Err(ureq::Error::StatusCode(404)) => {
+            let all: Vec<ListedRelease> =
+                get_json(&format!("https://api.github.com/repos/{repo}/releases?per_page=30")).map_err(net_error)?;
+            all.into_iter()
+                .find(|r| !r.draft && !is_test_build(&r.release.tag_name))
+                .map(|r| r.release)
+                .ok_or_else(|| "GitHub has no release for it.".into())
+        }
+        Err(e) => Err(net_error(e)),
+    }
+}
+
+#[derive(Deserialize)]
+struct ListedRelease {
+    #[serde(default)]
+    draft: bool,
+    #[serde(flatten)]
+    release: Release,
 }
 
 /// Downloads a release file and checks it against GitHub's size and SHA-256.

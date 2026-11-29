@@ -44,7 +44,7 @@ export function modsStartedBy(loader: Loader, mods: ModEntry[]): number {
 }
 
 /** Loaders Shroudling can install, update and remove. Matches INSTALLABLE in install.rs. */
-export const INSTALLABLE: LoaderId[] = ["shroud-forge", "eml", "greeneye", "ual"];
+export const INSTALLABLE: LoaderId[] = ["shroud-forge", "eml", "greeneye", "ual", "kiln"];
 
 /** Each loader's official page. */
 export const LOADER_HOME: Record<string, string> = {
@@ -52,7 +52,7 @@ export const LOADER_HOME: Record<string, string> = {
   "EML (Enshrouded Mod Loader)": "https://github.com/Brabb3l/kfc-parser",
   "Greeneye Loader": "https://github.com/Greeneye0/greeneye-loader-enshrouded",
   "Ultimate ASI Loader": "https://github.com/ThirteenAG/Ultimate-ASI-Loader",
-  Kiln: "https://www.nexusmods.com/enshrouded/mods/301",
+  Kiln: "https://github.com/frostdev-ops/kiln",
 };
 
 export function nexusSearch(name: string): string {
@@ -65,14 +65,15 @@ export const LOADER_ABOUT: Record<LoaderId, string> = {
   greeneye: "Starts mods in the greeneye folder.",
   ual: "Starts .asi mods.",
   "vortex-chain": "Vortex's own loader for its chain files.",
-  kiln: "C# mods, with its own launcher.",
+  kiln: "C# mods, and mods made for ShroudForge, EML and Greeneye. Still a pre-release.",
 };
 
 /** "v10.0.5" gives [10, 0, 5]. Trailing zeros are dropped so "1.2.4.0" equals "1.2.4". Same rules as install.rs. */
 function versionParts(v: string): number[] | null {
-  const core = v.trim().replace(/^v/i, "").match(/^\d+(\.\d+)*/)?.[0];
-  if (!core) return null;
-  const parts = core.split(".").map(Number);
+  // Every number, in order: "0.2.0-dev.31.31" gives [0, 2, 0, 31, 31], like install.rs.
+  const s = v.trim().replace(/^v/i, "");
+  if (!/^\d/.test(s)) return null;
+  const parts = (s.match(/\d+/g) ?? []).map(Number);
   while (parts.length > 0 && parts[parts.length - 1] === 0) parts.pop();
   return parts;
 }

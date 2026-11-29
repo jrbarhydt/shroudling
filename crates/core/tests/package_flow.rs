@@ -81,7 +81,7 @@ fn shroudforge_installs_moves_ual_aside_updates_and_removes() {
     assert_eq!(fs::read(game.join("shroudforge/config/modloader-config.json")).unwrap(), b"approved");
 
     // Remove: its DLLs and its folder go, settings included, and mods stay.
-    let p = plan_remove_from(&game, &scan(&game), item).unwrap();
+    let p = plan_remove_from(&store, &game, &scan(&game), item).unwrap();
     apply(&store, &game, &p).unwrap();
     assert!(!game.join("shroudforge").exists());
     assert!(!game.join("winmm.dll").exists() && !game.join("dbghelp.dll").exists());

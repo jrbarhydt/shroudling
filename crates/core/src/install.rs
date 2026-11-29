@@ -22,6 +22,8 @@ pub enum Download {
     Zip { asset: &'static str, file: &'static str },
     /// The release has a zip whose contents go next to enshrouded.exe. Its file name starts with this.
     Package(&'static str),
+    /// Kiln's runtime zip, with its own list of files (kiln.rs). Its file name starts with this.
+    Runtime(&'static str),
 }
 
 pub struct Installable {
@@ -81,6 +83,15 @@ pub const INSTALLABLE: &[Installable] = &[
         ],
         starts: ModLoader::Asi,
     },
+    Installable {
+        id: LoaderId::Kiln,
+        name: "Kiln",
+        repo: "frostdev-ops/kiln",
+        download: Download::Runtime("kiln-runtime-"),
+        kind: DllKind::Kiln,
+        names: &["dinput8"],
+        starts: ModLoader::Kiln,
+    },
 ];
 
 pub fn installable(id: LoaderId) -> Option<&'static Installable> {
@@ -91,12 +102,17 @@ fn need(id: LoaderId) -> Result<&'static Installable, String> {
     installable(id).ok_or_else(|| "Shroudling can't install that loader yet.".to_string())
 }
 
-/// "v10.0.5" gives [10, 0, 5]. Trailing zeros are dropped so "1.2.4.0" equals "1.2.4".
+/// Every number in a version, in order: "v10.0.5" gives [10, 0, 5], "0.2.0-dev.31.31" gives [0, 2, 0, 31, 31],
+/// "1.7.9 (build 42)" gives [1, 7, 9, 42]. Trailing zeros are dropped so "1.2.4.0" equals "1.2.4".
+/// A version that doesn't start with a number is unreadable.
 fn version_parts(v: &str) -> Option<Vec<u64>> {
     let v = v.trim().trim_start_matches(['v', 'V']);
-    let core = v.split(|c: char| !(c.is_ascii_digit() || c == '.')).next()?;
-    let mut parts = core
-        .split('.')
+    if !v.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut parts = v
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
         .map(|p| p.parse::<u64>().ok())
         .collect::<Option<Vec<_>>>()?;
     while parts.last() == Some(&0) {
@@ -151,13 +167,13 @@ pub fn fetch(item: &Installable, release: &Release, name: &str) -> Result<Vec<u8
             let zip = github::download(release.asset(asset).ok_or_else(|| missing(asset))?)?;
             from_zip(&zip, file).map_err(|e| format!("{asset}: {e}"))
         }
-        Download::Package(_) => Err(format!("{} comes as a whole package.", item.name)),
+        Download::Package(_) | Download::Runtime(_) => Err(format!("{} comes as a whole package.", item.name)),
     }
 }
 
-/// Downloads a package loader's zip from a release.
+/// Downloads a package loader's zip (ShroudForge, Kiln) from a release.
 pub fn fetch_package(item: &Installable, release: &Release) -> Result<Vec<u8>, String> {
-    let Download::Package(prefix) = item.download else {
+    let (Download::Package(prefix) | Download::Runtime(prefix)) = item.download else {
         return Err(format!("{} is not a package.", item.name));
     };
     let asset = release
@@ -263,9 +279,16 @@ pub fn plan_install(store: &Store, game: &Path, id: LoaderId) -> Result<Plan, St
     let item = need(id)?;
     let release = github::latest_release(item.repo)?;
     let report = scan::scan(game);
-    if let Download::Package(_) = item.download {
-        let zip = fetch_package(item, &release)?;
-        return plan_package(store, game, &report, item, &release.version(), &zip);
+    match item.download {
+        Download::Package(_) => {
+            let zip = fetch_package(item, &release)?;
+            return plan_package(store, game, &report, item, &release.version(), &zip);
+        }
+        Download::Runtime(_) => {
+            let zip = fetch_package(item, &release)?;
+            return crate::kiln::plan_install(store, game, &report, item, &release.version(), &zip);
+        }
+        _ => {}
     }
     // Several copies of the same download only need it once.
     let cache: RefCell<HashMap<String, Vec<u8>>> = RefCell::default();
@@ -297,7 +320,12 @@ pub fn plan_install_bytes(
     plan_dlls(store, game, report, item, version, &|_| Ok(bytes.to_vec()))
 }
 
-fn update_titles(item: &Installable, installed: Option<&str>, version: &str) -> (String, String) {
+/// For a loader that is installed but not working: putting it in again repairs it.
+pub(crate) fn repair_titles(item: &Installable, version: &str) -> (String, String) {
+    (format!("Repair {} {version}", item.name), format!("Repaired {} {version}", item.name))
+}
+
+pub(crate) fn update_titles(item: &Installable, installed: Option<&str>, version: &str) -> (String, String) {
     match installed {
         Some(v) if v == version || !is_newer(version, v) => (
             format!("Reinstall {} {version}", item.name),
@@ -488,7 +516,10 @@ pub fn plan_package(
 
     let (title, done) = if installed {
         notes.push(format!("{}'s settings, and which mods are on, stay as they are.", item.name));
-        update_titles(item, loader.and_then(|l| l.version.as_deref()), version)
+        match loader {
+            Some(l) if !l.complete => repair_titles(item, version),
+            _ => update_titles(item, loader.and_then(|l| l.version.as_deref()), version),
+        }
     } else {
         (
             format!("Install {} {version}", item.name),
@@ -499,11 +530,14 @@ pub fn plan_package(
 }
 
 /// Plans removing every copy of a loader. Its mods stay where they are.
-pub fn plan_remove(game: &Path, id: LoaderId) -> Result<Plan, String> {
-    plan_remove_from(game, &scan::scan(game), need(id)?)
+pub fn plan_remove(store: &Store, game: &Path, id: LoaderId) -> Result<Plan, String> {
+    plan_remove_from(store, game, &scan::scan(game), need(id)?)
 }
 
-pub fn plan_remove_from(game: &Path, report: &Report, item: &Installable) -> Result<Plan, String> {
+pub fn plan_remove_from(store: &Store, game: &Path, report: &Report, item: &Installable) -> Result<Plan, String> {
+    if let Download::Runtime(_) = item.download {
+        return crate::kiln::plan_remove(store, game, report);
+    }
     let mut targets: Vec<(String, Option<FileState>)> = report
         .slots
         .iter()
