@@ -124,11 +124,19 @@ fn piece(store: &Store, game: &Path, report: &Report, key: &FixKey) -> Result<Pi
         "ual-slot" => {
             let file = subject()?;
             let from = file.trim_end_matches(".dll").trim_end_matches(".DLL");
-            let to = install::reliable_ual_name(report, &[]).ok_or("No better name is free for it.")?;
+            let to = install::ual_move_to(report).ok_or("No better name is free for it.")?;
+            let mut targets = install::move_targets(store, game, from, to)?;
+            let note = if install::reliable_ual_name(report, &[]).is_some() {
+                format!("The game loads {to}.dll on its own, so .asi mods load with or without ShroudForge.")
+            } else {
+                // The game's own names are taken, so Kiln starts it, the way Kiln's installer does.
+                targets.push(crate::kiln::chain_target(store, game, &format!("..\\{to}.dll"))?);
+                format!("Kiln starts {to}.dll, so .asi mods load. If you remove Kiln, it goes back to dinput8.dll.")
+            };
             Ok(Piece {
                 title: format!("Move Ultimate ASI Loader to {to}.dll"),
-                targets: install::move_targets(store, game, from, to)?,
-                notes: vec![format!("The game loads {to}.dll on its own, so .asi mods load with or without ShroudForge.")],
+                targets,
+                notes: vec![note],
             })
         }
 

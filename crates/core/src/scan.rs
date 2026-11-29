@@ -722,7 +722,8 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
         ).fixable(None));
     }
     // UAL under a name the game may not load. Fixable when a name the game does load is free.
-    let better = crate::install::reliable_ual_name(r, &[]);
+    let better = crate::install::ual_move_to(r);
+    let by_kiln = crate::install::reliable_ual_name(r, &[]).is_none();
     let uncertain = slots_of(&r.slots, DllKind::Ual)
         .into_iter()
         .filter(|s| ual_at_risk(&r.slots, s));
@@ -731,7 +732,8 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
         out.push(match better {
             Some(to) => {
                 let mut f = f.fixable(Some(s.file.clone()));
-                f.detail = format!("{} Moving it to {to}.dll fixes this.", f.detail);
+                let how = if by_kiln { ", where Kiln starts it," } else { "" };
+                f.detail = format!("{} Moving it to {to}.dll{how} fixes this.", f.detail);
                 f
             }
             None => f,
@@ -792,11 +794,12 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
 }
 
 /// True while enshrouded.exe is running. Windows keeps a running exe locked for writing.
+/// Opening it for writing changes nothing. (Opening for append is allowed even while it runs.)
 pub fn game_running(game: &Path) -> bool {
     #[cfg(windows)]
     {
         match fs::OpenOptions::new()
-            .append(true)
+            .write(true)
             .open(game.join("enshrouded.exe"))
         {
             Ok(_) => false,

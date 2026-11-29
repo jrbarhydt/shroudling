@@ -136,6 +136,15 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       (n) => (!reliable || loadedByGame(n) !== "uncertain") && !r.slots.some((s) => s.name === n) && !taken.includes(n),
     );
 
+  /** Where UAL can move so it surely loads, like install::ual_move_to: a name the game loads, or Kiln's spot. */
+  const ualMoveTo = (r: Report): { to: string; byKiln: boolean } | null => {
+    const to = ualName(r, true);
+    if (to) return { to, byKiln: false };
+    const kilnOn = r.slots.some((s) => s.name === "dinput8" && s.info?.kind === "kiln");
+    const free = !r.slots.some((s) => s.name === UAL_UNDER_KILN);
+    return kilnOn && free ? { to: UAL_UNDER_KILN, byKiln: true } : null;
+  };
+
   const stateAt = (r: Report, path: string) => (isSlot(path) ? stateOf(slotFor(r, path)) : (modFiles.get(path.toLowerCase()) ?? null));
 
   function plan(title: string, done: string, targets: [string, FileState | null][], notes: string[], undoes: string | null = null): Plan {
@@ -221,7 +230,7 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
     });
     // UAL under a name the game may not load, worked out again like scan.rs does.
     const next = { ...r, slots, mods, loaders, findings };
-    const better = ualName(next, true);
+    const better = ualMoveTo(next);
     const ualNotes = loaders.find((l) => l.id === "ual")?.notes ?? [];
     // Kiln, worked out again like scan.rs does.
     if (mods.some((m) => m.loader === "kiln") && !kilnIn) {
@@ -254,7 +263,9 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
           level: "warning",
           code: "ual-slot",
           title: "Ultimate ASI Loader may not load",
-          detail: better ? `${ualNotes[i]} Moving it to ${better}.dll fixes this.` : ualNotes[i],
+          detail: better
+            ? `${ualNotes[i]} Moving it to ${better.to}.dll${better.byKiln ? ", where Kiln starts it," : ""} fixes this.`
+            : ualNotes[i],
           subject: s.file,
           fixable: !!better,
         }),
@@ -444,13 +455,20 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
           });
         } else if (f.code === "ual-slot" && f.subject) {
           const r = getReport();
-          const to = ualName(r, true);
+          const better = ualMoveTo(r);
           const s = r.slots.find((x) => x.file === f.subject);
-          if (!to || !s) throw "No better name is free for it.";
+          if (!better || !s) throw "No better name is free for it.";
+          const { to, byKiln } = better;
+          const targets: [string, FileState | null][] = [[`${to}.dll`, stateOf(s)], [s.file, null]];
+          if (byKiln) targets.push(["kiln\\chain.ini", fakeFile(`chain.ini ..\\${to}.dll`)]);
           pieces.push({
             title: `Move Ultimate ASI Loader to ${to}.dll`,
-            targets: [[`${to}.dll`, stateOf(s)], [s.file, null]],
-            notes: [`The game loads ${to}.dll on its own, so .asi mods load with or without ShroudForge.`],
+            targets,
+            notes: [
+              byKiln
+                ? `Kiln starts ${to}.dll, so .asi mods load. If you remove Kiln, it goes back to dinput8.dll.`
+                : `The game loads ${to}.dll on its own, so .asi mods load with or without ShroudForge.`,
+            ],
           });
         } else if (f.code === "loose-download" && f.subject) {
           const dir = f.subject;

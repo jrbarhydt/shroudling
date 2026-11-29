@@ -142,6 +142,19 @@ fn proxy_kind(report: &Report) -> Option<DllKind> {
         .map(|s| s.info.as_ref().map(|i| i.kind).unwrap_or(DllKind::Unknown))
 }
 
+/// With Kiln on dinput8.dll, the name Ultimate ASI Loader can move to so Kiln starts it, if that name is free.
+pub fn ual_spot(report: &Report) -> Option<&'static str> {
+    let name = UAL_NAME.trim_end_matches(".dll");
+    let free = !report.slots.iter().any(|s| s.name.eq_ignore_ascii_case(name));
+    (proxy_kind(report) == Some(DllKind::Kiln) && free).then_some(name)
+}
+
+/// The kiln\chain.ini change that makes Kiln start `line` (a path relative to kiln\).
+pub fn chain_target(store: &Store, game: &Path, line: &str) -> Result<(String, Option<FileState>), String> {
+    let text = add_chain_line(&fs::read_to_string(game.join(CHAIN_INI)).unwrap_or_default(), line);
+    Ok((CHAIN_INI.into(), Some(state(store, CHAIN_INI, text.as_bytes(), None)?)))
+}
+
 /// A free `kiln\chain\<word>-dinput8.dll`, as Kiln's installer names them.
 fn chain_slot(game: &Path, word: &str) -> String {
     (1..)

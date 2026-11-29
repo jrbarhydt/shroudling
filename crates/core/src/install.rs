@@ -254,6 +254,12 @@ pub fn reliable_ual_name(report: &Report, also_taken: &[&str]) -> Option<&'stati
     })
 }
 
+/// Where Ultimate ASI Loader can move so it surely loads: a free name the game loads on its own, or,
+/// with Kiln on dinput8.dll, the name Kiln starts it under.
+pub fn ual_move_to(report: &Report) -> Option<&'static str> {
+    reliable_ual_name(report, &[]).or_else(|| crate::kiln::ual_spot(report))
+}
+
 /// Targets that move a loader from one file name to another. Its .ini comes along when it has one.
 pub fn move_targets(store: &Store, game: &Path, from: &str, to: &str) -> Result<Vec<(String, Option<FileState>)>, String> {
     let mut targets = vec![];

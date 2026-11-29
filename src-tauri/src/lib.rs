@@ -57,6 +57,12 @@ async fn scan_game(dir: String) -> Result<Report, String> {
     background(move || Ok(scan(&path))).await
 }
 
+/// Whether the game is running. Cheap, so the window can ask every few seconds.
+#[tauri::command]
+fn game_running(dir: String) -> bool {
+    game_dir(&dir).is_ok_and(|p| shroudling_core::scan::game_running(&p))
+}
+
 /// Starts Enshrouded through Steam, so Steam's own launch steps still run.
 #[tauri::command]
 fn launch_game(app: tauri::AppHandle) -> Result<(), String> {
@@ -148,6 +154,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             find_game,
             scan_game,
+            game_running,
             launch_game,
             loader_offers,
             plan_install,

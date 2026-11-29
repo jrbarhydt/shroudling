@@ -18,6 +18,12 @@ export async function scanGame(dir: string): Promise<Report> {
   return invoke<Report>("scan_game", { dir });
 }
 
+/** Whether Enshrouded is running right now. */
+export async function isGameRunning(dir: string): Promise<boolean> {
+  if (!inApp) return false;
+  return invoke<boolean>("game_running", { dir });
+}
+
 /** Starts the game through Steam. */
 export async function launchGame(): Promise<void> {
   if (inApp) await invoke("launch_game");

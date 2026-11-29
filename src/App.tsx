@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { findGame, inApp, pickFolder, scanGame } from "./api";
+import { findGame, inApp, isGameRunning, pickFolder, scanGame } from "./api";
 import { ADVANCED_PAGES, Advanced, type AdvancedPage } from "./Advanced";
 import backdrop from "./assets/backdrop.jpg";
 import { PasteDialog, PlanDialog, ShareDialog } from "./Dialogs";
@@ -152,6 +152,17 @@ export default function App() {
     const again = () => load(dir, true);
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
+  }, [dir, mockId, load]);
+
+  // Notice the game starting and closing while the window is in the background, so Play turns into
+  // "Playing" and back. Asking costs one file check; a full look only happens when the answer changes.
+  useEffect(() => {
+    if (!dir || mockId || !inApp) return;
+    const id = window.setInterval(async () => {
+      const running = await isGameRunning(dir).catch(() => null);
+      if (running !== null && running !== reportRef.current?.gameRunning) load(dir, true);
+    }, 3000);
+    return () => window.clearInterval(id);
   }, [dir, mockId, load]);
 
   // Sync Style Studio theme variables across Home, Advanced, and Dialogs.

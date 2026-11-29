@@ -1,5 +1,6 @@
 use shroudling_core::changes::{Store, apply, plan_undo};
 use shroudling_core::fingerprint::sha256_hex;
+use shroudling_core::fixes::{FixKey, plan_fixes};
 use shroudling_core::install::{installable, plan_remove_from};
 use shroudling_core::kiln::{chain_lines, plan_install};
 use shroudling_core::scan::{LoaderId, scan};
@@ -123,6 +124,36 @@ fn ual_moves_to_xinput9_and_comes_back_when_kiln_is_removed() {
     assert!(!game.join("xinput9_1_0.dll").exists());
     assert!(!game.join("kiln/kiln-core.dll").exists() && !game.join("kiln/chain.ini").exists());
     assert!(game.join("kiln/mods/multi-planter/__folder_managed_by_vortex").exists());
+}
+
+#[test]
+fn ual_with_no_free_reliable_name_moves_to_where_kiln_starts_it() {
+    let (game, store) = fake_game("ual-late");
+    let sf = b"loads shroudforge/shroudforge-runtime.dll";
+    for f in ["winmm.dll", "dbghelp.dll"] {
+        fs::write(game.join(f), sf).unwrap();
+    }
+    fs::write(game.join("dinput8.dll"), PROXY).unwrap();
+    fs::write(game.join("kiln/kiln-core.dll"), b"core").unwrap();
+    let ual: Vec<u8> = "Ultimate-ASI-Loader".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    fs::write(game.join("version.dll"), &ual).unwrap();
+    fs::write(game.join("InventoryLock.asi"), b"asi").unwrap();
+
+    let f = scan(&game).findings.into_iter().find(|f| f.code == "ual-slot").unwrap();
+    assert!(f.fixable && f.detail.contains("xinput9_1_0.dll, where Kiln starts it"), "{}", f.detail);
+
+    let key = FixKey { code: "ual-slot".into(), subject: f.subject.clone() };
+    let p = plan_fixes(&store, &game, &[key]).unwrap();
+    assert_eq!(p.title, "Move Ultimate ASI Loader to xinput9_1_0.dll");
+    let change = apply(&store, &game, &p).unwrap();
+    assert_eq!(fs::read(game.join("xinput9_1_0.dll")).unwrap(), ual);
+    assert!(!game.join("version.dll").exists());
+    assert_eq!(chain_lines(&fs::read_to_string(game.join("kiln/chain.ini")).unwrap()), ["..\\xinput9_1_0.dll"]);
+    assert!(!scan(&game).findings.iter().any(|f| f.code == "ual-slot"));
+
+    apply(&store, &game, &plan_undo(&store, &game, &change.id).unwrap()).unwrap();
+    assert_eq!(fs::read(game.join("version.dll")).unwrap(), ual);
+    assert!(!game.join("kiln/chain.ini").exists());
 }
 
 #[test]
