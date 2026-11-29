@@ -79,13 +79,20 @@ fn bytes_that_are_not_the_loader_are_refused() {
 #[ignore]
 fn real_releases_download_and_plan() {
     use shroudling_core::github::latest_release;
-    use shroudling_core::install::{INSTALLABLE, fetch};
+    use shroudling_core::install::{Download, INSTALLABLE, fetch, fetch_package, plan_package};
     let (game, store) = fake_game("real");
     for item in INSTALLABLE {
         let release = latest_release(item.repo).unwrap();
-        let bytes = fetch(item, &release).unwrap();
-        let p = plan_install_bytes(&store, &game, &scan(&game), item, &release.version(), &bytes).unwrap();
-        println!("{}: {:?} {:?}", p.title, p.steps.iter().map(|s| &s.path).collect::<Vec<_>>(), p.notes);
-        assert_eq!(p.steps.len(), 1);
+        let p = if let Download::Package(_) = item.download {
+            let zip = fetch_package(item, &release).unwrap();
+            plan_package(&store, &game, &scan(&game), item, &release.version(), &zip).unwrap()
+        } else {
+            let bytes = fetch(item, &release, item.names[0]).unwrap();
+            let p = plan_install_bytes(&store, &game, &scan(&game), item, &release.version(), &bytes).unwrap();
+            assert_eq!(p.steps.len(), 1);
+            p
+        };
+        println!("{}: {} files, {:?}", p.title, p.steps.len(), p.notes);
+        assert!(!p.steps.is_empty());
     }
 }

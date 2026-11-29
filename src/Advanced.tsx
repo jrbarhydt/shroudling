@@ -226,7 +226,9 @@ type LoaderActions = {
 };
 
 function LoadersPage({ report, ...actions }: { report: Report } & LoaderActions) {
-  const canInstall = (l: Loader) => INSTALLABLE.includes(l.id);
+  // ShroudForge already loads the mods folder, so EML isn't offered next to it.
+  const sfInstalled = report.loaders.some((l) => l.id === "shroud-forge" && l.installed);
+  const canInstall = (l: Loader) => INSTALLABLE.includes(l.id) && !(l.id === "eml" && sfInstalled);
   const shown = report.loaders.filter((l) => l.installed || canInstall(l));
   const others = report.loaders.filter((l) => !l.installed && !canInstall(l));
   const sfVersion = report.loaders.find((l) => l.id === "shroud-forge")?.version ?? null;
@@ -333,16 +335,18 @@ function LoaderCard({ l, mods, offers, preparing, onInstall, onRemove }: { l: Lo
       ))}
       {installable && offer?.error && <p className="muted small">Couldn't check for updates. {offer.error}</p>}
       <div className="card-actions">
-        {installable && (!l.installed || update) && (
+        {installable && (!l.installed || !l.complete || update) && (
           <button className="primary small" onClick={() => onInstall(l.id)} disabled={busy}>
             {installing ? (
               <>
                 <Icon name="refresh" className="spin" /> Downloading…
               </>
+            ) : update ? (
+              `Update to ${shortVersion(latest)}`
             ) : l.installed ? (
-              `Update to ${latest}`
+              "Repair"
             ) : (
-              `Install${latest ? " " + latest : ""}`
+              `Install${latest ? " " + shortVersion(latest) : ""}`
             )}
           </button>
         )}

@@ -32,12 +32,14 @@ Where the look stands and what's next. Read this before changing the UI.
 3. **Effects pass.** Turn the orange flecks into small flickering tongues of flame, and add fog that drifts slowly over the backdrop. Switch both off when Windows asks for reduced motion.
 4. **Smoke video (JR made one).** It might be the fog layer, see below. Put it in `design/video/` to try it.
 5. **Advanced view.** JR has UX critiques still to give.
-6. **Install engine: done for Greeneye and Ultimate ASI Loader.** The Fix buttons use it too. Next: more fixes (moving UAL to a name the game always loads, tidying a loose ShroudForge download), then ShroudForge and EML. Kiln is released on Nexus, not GitHub, so it needs a decision first.
+6. **Install engine: done for ShroudForge, EML, Greeneye and Ultimate ASI Loader.** The Fix buttons use it too, including moving UAL to a name the game loads and clearing out a leftover ShroudForge download. Next: Kiln.
+7. **Kiln (planned).** Kiln is only on Nexus, and Nexus downloads need a login or a personal API key. Plan: a button opens Kiln's Nexus page, you download it there, then Shroudling finds the zip in Downloads (or Vortex's downloads folder), checks it is Kiln, and installs it with the usual preview, backups and undo.
 
 ### How the install engine works
 
 - `crates/core/src/changes.rs`: every change to the game folder is a list of files and what each becomes (exact bytes, or nothing). File contents are kept in a backup store by SHA-256, so undo is the same change with before and after swapped. A change is logged before any file is touched. If a step fails, the files already changed are put back.
-- `crates/core/src/install.rs`: which loaders can be installed, where their releases are, and which DLL names they can take. A new install takes the first free name (UAL prefers dinput8, then winmm, then version). An update replaces every copy in place.
+- `crates/core/src/install.rs`: which loaders can be installed, where their releases are, and which DLL names they can take. A new install takes the first free name (UAL prefers dinput8, then winmm, then version). An update replaces every copy in place. EML's release has a DLL per name. ShroudForge is a whole zip unpacked next to enshrouded.exe: updates keep `extended.mod.json` and `shroudforge\config\`, remove files the old version listed in `managedPaths` but the new one doesn't, and move UAL to a free name if ShroudForge needs its file. EML is refused while ShroudForge is installed.
+- `crates/core/src/changes.rs` removes folders left empty, so removing a folder's files removes the folder. Undo puts them back.
 - `crates/core/src/fixes.rs`: turns findings into plans. A finding says if it is `fixable` and which mod it is about (`subject`). Missing loaders get installed. A Greeneye mod in `mods\` gets copied into `greeneye\` (the original stays, since Vortex manages it). An outdated copy is refreshed from Vortex's. Files only in the copy, like a mod's own settings, are left alone.
 - The UI always shows the plan first (`PlanDialog`). Nothing changes until it is confirmed, and Rust checks that no file moved since the preview.
 - Dev presets and the browser preview use `src/mockEngine.ts`, which follows the same rules in memory.

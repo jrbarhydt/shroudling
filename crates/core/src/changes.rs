@@ -232,6 +232,26 @@ fn inside(game: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(game.join(p))
 }
 
+/// Every file under `dir` (relative to the game folder), relative to the game folder, sorted.
+pub fn files_in(game: &Path, dir: &str) -> Result<Vec<String>, String> {
+    let mut out = vec![];
+    let mut stack = vec![inside(game, dir)?];
+    while let Some(d) = stack.pop() {
+        let entries = fs::read_dir(&d).map_err(|e| err(&format!("Could not read {}", d.display()), e))?;
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let rel = p.strip_prefix(game).map_err(|_| "A file is outside the game folder.")?;
+                out.push(rel.to_string_lossy().replace('/', "\\"));
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// What a file is, for showing to people: "Greeneye Loader 1.2.4".
 pub fn describe(path: &str, bytes: &[u8]) -> Option<String> {
     let lower = path.to_lowercase();
@@ -307,11 +327,27 @@ fn set_file(store: &Store, game: &Path, rel: &str, state: Option<&FileState>) ->
             let bytes = store.get(&s.sha256)?;
             write_atomic(&path, &bytes).map_err(|e| err(&format!("Could not write {rel}"), e))
         }
-        None => match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(err(&format!("Could not remove {rel}"), e)),
-        },
+        None => {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(err(&format!("Could not remove {rel}"), e)),
+            }
+            remove_empty_parents(game, &path);
+            Ok(())
+        }
+    }
+}
+
+/// Removes folders left empty by removing a file, up to (not including) the game folder.
+/// Undo puts them back, because writing a file makes its folders.
+fn remove_empty_parents(game: &Path, file: &Path) {
+    let mut dir = file.parent();
+    while let Some(d) = dir {
+        if d == game || !d.starts_with(game) || fs::remove_dir(d).is_err() {
+            break;
+        }
+        dir = d.parent();
     }
 }
 
@@ -551,6 +587,22 @@ mod tests {
         assert_eq!(h.changes.len(), 2);
         assert!(h.changes[1].undone, "the install is marked undone");
         assert!(!h.changes[0].undone);
+    }
+
+    #[test]
+    fn removing_the_last_files_removes_their_folders_and_undo_brings_them_back() {
+        let (game, store) = temp("folders");
+        fs::create_dir_all(game.join("old/sub")).unwrap();
+        fs::write(game.join("old/a.txt"), b"a").unwrap();
+        fs::write(game.join("old/sub/b.txt"), b"b").unwrap();
+        let targets = vec![("old\\a.txt".to_string(), None), ("old\\sub\\b.txt".to_string(), None)];
+        let p = plan(&game, "Remove", "Removed", targets, vec![], None).unwrap();
+        let change = apply(&store, &game, &p).unwrap();
+        assert!(!game.join("old").exists());
+        assert!(game.join("enshrouded.exe").exists());
+        let u = plan_undo(&store, &game, &change.id).unwrap();
+        apply(&store, &game, &u).unwrap();
+        assert_eq!(fs::read(game.join("old/sub/b.txt")).unwrap(), b"b");
     }
 
     #[test]

@@ -12,14 +12,14 @@ Shroudling is meant to be the one place that sorts this out, so installing mods 
 - Share my mods: copies a plain list of your loaders and mods to send a friend.
 - Paste a mod list: shows what you have, what you're missing, and where to find it.
 - Advanced: your mods, your loaders and the file names they use, and common problems, like a mod in the wrong folder or Vortex using symlinks.
-- Fixes some of those problems for you: installs a missing loader, copies a Greeneye mod into the greeneye folder, and refreshes copies that fell behind Vortex.
+- Fixes some of those problems for you: installs a missing loader, copies a Greeneye mod into the greeneye folder, refreshes copies that fell behind Vortex, moves Ultimate ASI Loader to a file name the game loads, and clears out a leftover ShroudForge download.
 - Finds Enshrouded through Steam, or lets you pick the folder.
-- Installs, updates and removes the Greeneye Loader and Ultimate ASI Loader. You see every file that will change before anything happens.
+- Installs, updates and removes ShroudForge, EML, the Greeneye Loader and Ultimate ASI Loader. You see every file that will change before anything happens. Updating ShroudForge keeps your settings and which mods are on.
 - Backs up every file it replaces or removes, keeps a log of each change, and can undo any of them, or put the game folder back to how it was before Shroudling.
 
 ## Planned
 
-- Install, update and remove ShroudForge, EML and Kiln too.
+- Kiln too. It's released on Nexus, not GitHub.
 - Pick DLL names so loaders don't fight over them.
 - Put each mod where its loader looks, and keep it in sync with Vortex.
 - Turn ShroudForge mods on and off without the in-game menus.

@@ -5,7 +5,21 @@ import type { Engine } from "./engine";
 import type { Change, ChangeView, DllInfo, DllKind, FileState, LoadedByGame, LoaderId, Plan, Report, Slot, Step } from "./types";
 import { KIND_LABEL } from "./types";
 
-const CATALOG: { id: LoaderId; name: string; kind: DllKind; product: string; latest: string; starts: string; names: string[] }[] = [
+type Item = { id: LoaderId; name: string; kind: DllKind; product: string; latest: string; starts: string; names: string[]; package?: string[] };
+
+const CATALOG: Item[] = [
+  {
+    id: "shroud-forge",
+    name: "ShroudForge",
+    kind: "shroud-forge",
+    product: "ShroudForge",
+    latest: "1.8.0 (build 42190000000)",
+    starts: "shroud-forge",
+    names: ["winmm", "dbghelp", "dinput8"],
+    // A few of the files in its zip, besides the three DLLs.
+    package: ["shroudforge\\shroudforge.exe", "shroudforge\\shroudforge-runtime.dll", "shroudforge\\kfc-runtime.dll", "shroudforge\\version.json"],
+  },
+  { id: "eml", name: "EML", kind: "eml", product: "EML", latest: "0.2.0", starts: "shroud-forge", names: ["dbghelp", "dinput8"] },
   { id: "greeneye", name: "Greeneye Loader", kind: "greeneye", product: "Greeneye Loader", latest: "1.2.4", starts: "greeneye", names: ["dbgcore"] },
   {
     id: "ual",
@@ -68,6 +82,24 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
   const remember = (r: Report) => r.slots.forEach((s) => s.info && files.set(s.info.sha256, s.info));
   const base = getReport();
   remember(base);
+  const fakeFile = (path: string): FileState => ({ sha256: fakeSha(path), size: 4096 + path.length * 977, what: null });
+  // Files the preset implies but doesn't list: ShroudForge's folder, and a leftover download.
+  const sfItem = CATALOG[0];
+  if (base.loaders.some((l) => l.id === "shroud-forge" && l.installed)) {
+    for (const p of sfItem.package ?? []) modFiles.set(p.toLowerCase(), fakeFile(p));
+  }
+  for (const f of base.findings.filter((x) => x.code === "loose-download" && x.subject)) {
+    for (const p of ["winmm.dll", "dinput8.dll", "dbghelp.dll", ...(sfItem.package ?? [])]) {
+      const path = `${f.subject}\\${p}`;
+      modFiles.set(path.toLowerCase(), fakeFile(path));
+    }
+  }
+  const filesUnder = (dir: string) => [...modFiles.keys()].filter((k) => k.startsWith(dir.toLowerCase() + "\\"));
+  /** A free file name Ultimate ASI Loader answers to, skipping `taken`. */
+  const ualName = (r: Report, reliable: boolean, taken: string[] = []) =>
+    CATALOG.find((c) => c.id === "ual")!.names.find(
+      (n) => (!reliable || loadedByGame(n) !== "uncertain") && !r.slots.some((s) => s.name === n) && !taken.includes(n),
+    );
 
   const stateAt = (r: Report, path: string) => (isSlot(path) ? stateOf(slotFor(r, path)) : (modFiles.get(path.toLowerCase()) ?? null));
 
@@ -105,19 +137,29 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
         slots.push({ name, file: step.path, loadedByGame: loadedByGame(name), isLink: false, error: null, info: files.get(step.after.sha256) ?? null });
       }
     }
-    const sf = r.loaders.some((l) => l.id === "shroud-forge" && l.complete);
+    const sfDir = filesUnder("shroudforge").length > 0;
+    const sf = sfDir && slots.some((s) => s.name === "winmm" && s.info?.kind === "shroud-forge");
     const loaders = r.loaders.map((l) => {
       const item = CATALOG.find((c) => c.id === l.id);
       if (!item) return l;
       const mine = slots.filter((s) => s.info?.kind === item.kind);
-      const notes = mine
-        .filter((s) => s.loadedByGame === "uncertain")
-        .map((s) =>
-          sf
-            ? `${s.file} only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading.`
-            : `The game does not load ${s.file} on its own, so .asi mods will probably not load.`,
-        );
-      return { ...l, installed: mine.length > 0, complete: mine.length > 0, version: mine[0]?.info?.version ?? null, files: mine.map((s) => s.file), notes };
+      const files = mine.map((s) => s.file);
+      if (item.package) {
+        const installed = mine.length > 0 || sfDir;
+        const version = installed ? (mine.find((s) => s.info?.version)?.info?.version ?? l.version) : null;
+        return { ...l, installed, complete: sf, version, files: sfDir ? [...files, "shroudforge\\"] : files };
+      }
+      const notes =
+        item.id !== "ual"
+          ? []
+          : mine
+              .filter((s) => s.loadedByGame === "uncertain")
+              .map((s) =>
+                sf
+                  ? `${s.file} only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading.`
+                  : `The game does not load ${s.file} on its own, so .asi mods will probably not load.`,
+              );
+      return { ...l, installed: mine.length > 0, complete: mine.length > 0, version: mine[0]?.info?.version ?? null, files, notes };
     });
     const has = (id: LoaderId) => loaders.some((l) => l.id === id && l.installed);
     const copied = (subject: string | null) => {
@@ -128,11 +170,30 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
     const findings = base.findings.filter((f) => {
       if (f.code === "greeneye-missing") return !has("greeneye");
       if (f.code === "asi-without-ual") return !has("ual");
-      if (f.code === "ual-slot") return loaders.some((l) => l.id === "ual" && l.notes.length > 0);
+      if (f.code === "ual-slot") return false;
       if (f.code === "greeneye-mod-misplaced") return !copied(f.subject);
+      if (f.code === "loose-download") return !!f.subject && filesUnder(f.subject).length > 0;
       return true;
     });
-    return { ...r, slots, mods, loaders, findings };
+    // UAL under a name the game may not load, worked out again like scan.rs does.
+    const next = { ...r, slots, mods, loaders, findings };
+    const better = ualName(next, true);
+    const ualNotes = loaders.find((l) => l.id === "ual")?.notes ?? [];
+    slots
+      .filter((s) => s.info?.kind === "ual" && s.loadedByGame === "uncertain")
+      .forEach((s, i) =>
+        findings.push({
+          level: "warning",
+          code: "ual-slot",
+          title: "Ultimate ASI Loader may not load",
+          detail: better ? `${ualNotes[i]} Moving it to ${better}.dll fixes this.` : ualNotes[i],
+          subject: s.file,
+          fixable: !!better,
+        }),
+      );
+    const rank = { problem: 0, warning: 1, info: 2 } as const;
+    findings.sort((a, b) => rank[a.level] - rank[b.level]);
+    return next;
   }
 
   /** Mock files for a mod folder: its manifest, and its DLL when it has one. */
@@ -158,20 +219,56 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
 
     async planInstall(id) {
       const item = need(id);
-      await wait(900);
+      await wait(item.package ? 1600 : 900);
       const r = getReport();
       const version = item.latest;
       const info: DllInfo = { kind: item.kind, product: item.product, version, sha256: fakeSha(item.id + version), size: 400_000 };
       files.set(info.sha256, info);
       const after: FileState = { sha256: info.sha256, size: info.size, what: `${item.name} ${version}` };
+      const installedVersion = r.loaders.find((l) => l.id === item.id)?.version;
+      const titles = (installed: string | null | undefined): [string, string] => {
+        if (installed === version) return [`Reinstall ${item.name} ${version}`, `Reinstalled ${item.name} ${version}`];
+        return [`Update ${item.name} to ${version}`, `Updated ${item.name} to ${version}`];
+      };
+
+      if (item.package) {
+        const notes: string[] = [];
+        const targets: [string, FileState | null][] = [];
+        const moved: string[] = [];
+        for (const n of item.names) {
+          const s = r.slots.find((x) => x.name === n);
+          if (!s || s.info?.kind === item.kind) continue;
+          const to = s.info?.kind === "ual" ? ualName(r, false, [...item.names, ...moved]) : undefined;
+          if (to) {
+            targets.push([`${to}.dll`, stateOf(s)]);
+            moved.push(to);
+            notes.push(`Ultimate ASI Loader moves from ${s.file} to ${to}.dll, so both keep working.`);
+          } else {
+            notes.push(`${s.file} is ${KIND_LABEL[s.info?.kind ?? "unknown"]} now. ${item.name} needs this name, so it takes its place.`);
+          }
+        }
+        for (const n of item.names) targets.push([`${n}.dll`, after]);
+        for (const p of item.package) targets.push([p, fakeFile(p + version)]);
+        const installed = r.loaders.some((l) => l.id === item.id && l.installed);
+        if (installed) notes.push(`${item.name}'s settings, and which mods are on, stay as they are.`);
+        const [title, done] = installed ? titles(installedVersion) : [`Install ${item.name} ${version}`, `Installed ${item.name} ${version}`];
+        return plan(title, done, targets, notes);
+      }
+
       const copies = r.slots.filter((s) => s.info?.kind === item.kind);
       if (copies.length > 0) {
-        const installed = copies[0].info?.version;
-        const verb = installed === version ? ["Reinstall", "Reinstalled"] : ["Update", "Updated"];
-        const to = installed === version ? ` ${version}` : ` to ${version}`;
-        return plan(`${verb[0]} ${item.name}${to}`, `${verb[1]} ${item.name}${to}`, copies.map((s) => [s.file, after]), []);
+        const [title, done] = titles(copies[0].info?.version);
+        return plan(title, done, copies.map((s) => [s.file, after]), []);
       }
-      const name = item.names.find((n) => !r.slots.some((s) => s.name === n)) ?? item.names[0];
+      if (item.id === "eml" && r.loaders.some((l) => l.id === "shroud-forge" && l.installed)) {
+        throw "ShroudForge already loads the mods folder, so EML isn't needed. Remove ShroudForge first if you want EML on its own.";
+      }
+      const free = item.names.find((n) => !r.slots.some((s) => s.name === n));
+      if (!free && r.slots.find((s) => s.name === item.names[0])?.info?.kind === "shroud-forge") {
+        const list = item.names.map((n) => `${n}.dll`).join(" and ");
+        throw `ShroudForge uses ${list}, the names ${item.name} needs. Remove ShroudForge first if you want ${item.name} on its own.`;
+      }
+      const name = free ?? item.names[0];
       const file = `${name}.dll`;
       const notes: string[] = [];
       const taken = r.slots.find((s) => s.name === name);
@@ -191,12 +288,16 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
       const item = need(id);
       await wait(200);
       const r = getReport();
-      const copies = r.slots.filter((s) => s.info?.kind === item.kind);
-      if (copies.length === 0) throw `${item.name} is not installed.`;
+      const targets: [string, FileState | null][] = r.slots.filter((s) => s.info?.kind === item.kind).map((s) => [s.file, null]);
+      const notes: string[] = [];
+      if (item.package && filesUnder("shroudforge").length > 0) {
+        for (const p of filesUnder("shroudforge")) targets.push([p, null]);
+        notes.push("Everything in the shroudforge folder goes too, including its settings. It's all backed up.");
+      }
+      if (targets.length === 0) throw `${item.name} is not installed.`;
       const mods = r.mods.filter((m) => m.loader === item.starts).length;
-      const notes =
-        mods === 0 ? [] : [mods === 1 ? "1 mod needs it and will stop loading. The mod stays where it is." : `${mods} mods need it and will stop loading. They stay where they are.`];
-      return plan(`Remove ${item.name}`, `Removed ${item.name}`, copies.map((s) => [s.file, null]), notes);
+      if (mods > 0) notes.push(mods === 1 ? "1 mod needs it and will stop loading. The mod stays where it is." : `${mods} mods need it and will stop loading. They stay where they are.`);
+      return plan(`Remove ${item.name}`, `Removed ${item.name}`, targets, notes);
     },
 
     async planFixes(findings) {
@@ -214,12 +315,30 @@ export function createMockEngine(getReport: () => Report, setReport: (r: Report)
             targets: modFolderFiles(f.subject, to),
             notes: [`${f.subject} stays where it is, so Vortex still manages it.`],
           });
+        } else if (f.code === "ual-slot" && f.subject) {
+          const r = getReport();
+          const to = ualName(r, true);
+          const s = r.slots.find((x) => x.file === f.subject);
+          if (!to || !s) throw "No better name is free for it.";
+          pieces.push({
+            title: `Move Ultimate ASI Loader to ${to}.dll`,
+            targets: [[`${to}.dll`, stateOf(s)], [s.file, null]],
+            notes: [`The game loads ${to}.dll on its own, so .asi mods load with or without ShroudForge.`],
+          });
+        } else if (f.code === "loose-download" && f.subject) {
+          const dir = f.subject;
+          pieces.push({
+            title: "Remove the leftover ShroudForge download",
+            targets: filesUnder(dir).map((p) => [p, null]),
+            notes: [`${dir} is a copy of the ShroudForge download. The game doesn't use it.`],
+          });
         }
       }
       await wait(300);
       if (pieces.length === 0) throw "Nothing here can be fixed automatically.";
       const one = pieces.length === 1 ? pieces[0].title : null;
-      const done = one ? one.replace(/^Install /, "Installed ").replace(/^Copy /, "Copied ") : `Fixed ${pieces.length} problems`;
+      const past: [RegExp, string][] = [[/^Install /, "Installed "], [/^Copy /, "Copied "], [/^Move /, "Moved "], [/^Remove /, "Removed "]];
+      const done = one ? past.reduce((t, [a, b]) => t.replace(a, b), one) : `Fixed ${pieces.length} problems`;
       return plan(one ?? `Fix ${pieces.length} problems`, done, pieces.flatMap((p) => p.targets), pieces.flatMap((p) => p.notes));
     },
 

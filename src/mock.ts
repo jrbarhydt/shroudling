@@ -9,6 +9,7 @@ export type MockPresetId =
   | "playing"
   | "empty"
   | "needs-loaders"
+  | "weak-ual"
   | "welcome-none"
   | "welcome-multi";
 
@@ -310,7 +311,7 @@ const SHOWCASE_REPORT: Report = {
       title: "Ultimate ASI Loader may not load",
       detail:
         "version.dll only loads because ShroudForge is installed. Without ShroudForge, .asi mods stop loading.",
-      subject: null,
+      subject: "version.dll",
       fixable: false,
     },
     {
@@ -326,9 +327,9 @@ const SHOWCASE_REPORT: Report = {
       level: "info",
       code: "loose-download",
       title: "A ShroudForge download is unpacked in the game folder",
-      detail: "shroudforge-1.7.9-42095151546 can be moved out of the game folder.",
-      subject: null,
-      fixable: false,
+      detail: "shroudforge-1.7.9-42095151546 is a copy of the download. The game doesn't use it, so it can go.",
+      subject: "shroudforge-1.7.9-42095151546",
+      fixable: true,
     },
   ],
 };
@@ -399,6 +400,28 @@ const NEEDS_LOADERS_REPORT: Report = {
   ],
 };
 
+/** Ultimate ASI Loader under a name the game may not load, with no ShroudForge to help. */
+const WEAK_UAL_REPORT: Report = {
+  ...EMPTY_REPORT,
+  slots: [SHOWCASE_REPORT.slots[3]],
+  loaders: EMPTY_REPORT.loaders.map((l) =>
+    l.id === "ual"
+      ? { ...SHOWCASE_REPORT.loaders[2], notes: ["The game does not load version.dll on its own, so .asi mods will probably not load."] }
+      : l,
+  ),
+  mods: [SHOWCASE_REPORT.mods[6]],
+  findings: [
+    {
+      level: "warning",
+      code: "ual-slot",
+      title: "Ultimate ASI Loader may not load",
+      detail: "The game does not load version.dll on its own, so .asi mods will probably not load. Moving it to dinput8.dll fixes this.",
+      subject: "version.dll",
+      fixable: true,
+    },
+  ],
+};
+
 export const MOCK_PRESETS: MockPreset[] = [
   {
     id: "showcase",
@@ -429,6 +452,12 @@ export const MOCK_PRESETS: MockPreset[] = [
     label: "Needs loaders",
     hint: "Mods whose loaders aren't installed, so Fix installs them",
     report: NEEDS_LOADERS_REPORT,
+  },
+  {
+    id: "weak-ual",
+    label: "UAL on version.dll",
+    hint: "Ultimate ASI Loader under a name the game may not load, so Fix moves it",
+    report: WEAK_UAL_REPORT,
   },
   {
     id: "welcome-none",

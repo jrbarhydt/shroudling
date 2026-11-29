@@ -44,7 +44,7 @@ export function modsStartedBy(loader: Loader, mods: ModEntry[]): number {
 }
 
 /** Loaders Shroudling can install, update and remove. Matches INSTALLABLE in install.rs. */
-export const INSTALLABLE: LoaderId[] = ["greeneye", "ual"];
+export const INSTALLABLE: LoaderId[] = ["shroud-forge", "eml", "greeneye", "ual"];
 
 /** Each loader's official page. */
 export const LOADER_HOME: Record<string, string> = {

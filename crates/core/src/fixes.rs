@@ -36,31 +36,12 @@ impl From<Plan> for Piece {
     }
 }
 
-/// Every file under `dir`, relative to `game`, skipping Vortex's marker.
-fn files_under(game: &Path, dir: &Path) -> Result<Vec<String>, String> {
-    let mut out = vec![];
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        let entries = fs::read_dir(&d).map_err(|e| format!("Could not read {}: {e}", d.display()))?;
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.file_name().is_some_and(|n| n != VORTEX_MARKER) {
-                let rel = p.strip_prefix(game).map_err(|_| "A mod file is outside the game folder.")?;
-                out.push(rel.to_string_lossy().replace('/', "\\"));
-            }
-        }
-    }
-    out.sort();
-    Ok(out)
-}
-
 /// Targets that make `to` hold a copy of every file in `from` (both relative to the game folder).
-/// Files only in `to` are left alone, so a mod's own settings survive.
+/// Files only in `to` are left alone, so a mod's own settings survive. Vortex's marker is not copied.
 fn copy_targets(store: &Store, game: &Path, from: &str, to: &str) -> Result<Vec<(String, Option<FileState>)>, String> {
     let mut targets = vec![];
-    for rel in files_under(game, &game.join(from))? {
+    let files = changes::files_in(game, from)?;
+    for rel in files.into_iter().filter(|r| !r.ends_with(VORTEX_MARKER)) {
         let bytes = fs::read(game.join(&rel)).map_err(|e| format!("Could not read {rel}: {e}"))?;
         let inner = rel[from.len()..].trim_start_matches('\\');
         let dest = format!("{to}\\{inner}");
@@ -137,6 +118,32 @@ fn piece(store: &Store, game: &Path, report: &Report, key: &FixKey) -> Result<Pi
             })
         }
 
+        // UAL under a name the game may not load: move it to one the game does load.
+        "ual-slot" => {
+            let file = subject()?;
+            let from = file.trim_end_matches(".dll").trim_end_matches(".DLL");
+            let to = install::reliable_ual_name(report, &[]).ok_or("No better name is free for it.")?;
+            Ok(Piece {
+                title: format!("Move Ultimate ASI Loader to {to}.dll"),
+                targets: install::move_targets(store, game, from, to)?,
+                notes: vec![format!("The game loads {to}.dll on its own, so .asi mods load with or without ShroudForge.")],
+            })
+        }
+
+        // An unpacked ShroudForge download left in the game folder. The game never reads it.
+        "loose-download" => {
+            let dir = subject()?;
+            let targets: Vec<_> = changes::files_in(game, dir)?.into_iter().map(|f| (f, None)).collect();
+            if targets.is_empty() {
+                return Err(format!("{dir} is already empty."));
+            }
+            Ok(Piece {
+                title: "Remove the leftover ShroudForge download".into(),
+                targets,
+                notes: vec![format!("{dir} is a copy of the ShroudForge download. The game doesn't use it.")],
+            })
+        }
+
         _ => Err("Shroudling can't fix this one for you yet.".into()),
     }
 }
@@ -167,7 +174,14 @@ pub fn plan_fixes(store: &Store, game: &Path, keys: &[FixKey]) -> Result<Plan, S
 
 /// "Copy X into the greeneye folder" gives "Copied X into the greeneye folder".
 fn done_title(title: &str) -> String {
-    for (now, past) in [("Install ", "Installed "), ("Copy ", "Copied "), ("Refresh ", "Refreshed "), ("Update ", "Updated ")] {
+    for (now, past) in [
+        ("Install ", "Installed "),
+        ("Copy ", "Copied "),
+        ("Refresh ", "Refreshed "),
+        ("Update ", "Updated "),
+        ("Move ", "Moved "),
+        ("Remove ", "Removed "),
+    ] {
         if let Some(rest) = title.strip_prefix(now) {
             return format!("{past}{rest}");
         }

@@ -691,13 +691,21 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
             "Install Ultimate ASI Loader so these mods load.",
         ).fixable(None));
     }
-    for note in &loader(LoaderId::Ual).notes {
-        out.push(finding(
-            Level::Warning,
-            "ual-slot",
-            "Ultimate ASI Loader may not load",
-            note.clone(),
-        ));
+    // UAL under a name the game may not load. Fixable when a name the game does load is free.
+    let better = crate::install::reliable_ual_name(r, &[]);
+    let uncertain = slots_of(&r.slots, DllKind::Ual)
+        .into_iter()
+        .filter(|s| s.loaded_by_game == LoadedByGame::Uncertain);
+    for (s, note) in uncertain.zip(&loader(LoaderId::Ual).notes) {
+        let f = finding(Level::Warning, "ual-slot", "Ultimate ASI Loader may not load", note.clone());
+        out.push(match better {
+            Some(to) => {
+                let mut f = f.fixable(Some(s.file.clone()));
+                f.detail = format!("{} Moving it to {to}.dll fixes this.", f.detail);
+                f
+            }
+            None => f,
+        });
     }
 
     if let Some(v) = &r.vortex {
@@ -744,8 +752,8 @@ fn build_findings(game: &Path, r: &Report) -> Vec<Finding> {
                 Level::Info,
                 "loose-download",
                 "A ShroudForge download is unpacked in the game folder",
-                format!("{} can be moved out of the game folder.", rel(game, &p)),
-            ));
+                format!("{} is a copy of the download. The game doesn't use it, so it can go.", rel(game, &p)),
+            ).fixable(Some(rel(game, &p))));
         }
     }
 

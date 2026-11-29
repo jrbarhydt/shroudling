@@ -148,9 +148,9 @@ export function PlanDialog(props: { plan: Plan; gameRunning: boolean; onConfirm:
         <>
           <p className="hint">{n === 1 ? "This changes 1 file" : `This changes ${n} files`} in your game folder:</p>
           <ul className="plan-steps">
-            {plan.steps.map((s) => (
-              <PlanStep key={s.path} step={s} />
-            ))}
+            {groupSteps(plan.steps).map((g) =>
+              g.folder ? <PlanGroup key={g.folder} folder={g.folder} steps={g.steps} /> : <PlanStep key={g.steps[0].path} step={g.steps[0]} />,
+            )}
           </ul>
           {plan.notes.map((note) => (
             <p key={note} className="note">{note}</p>
@@ -186,8 +186,48 @@ export function PlanDialog(props: { plan: Plan; gameRunning: boolean; onConfirm:
 
 const STEP_VERB = { add: "Add", replace: "Replace", remove: "Remove" } as const;
 
-function PlanStep({ step }: { step: Step }) {
-  const kind = !step.before ? "add" : !step.after ? "remove" : "replace";
+const stepKind = (step: Step) => (!step.before ? "add" : !step.after ? "remove" : "replace");
+
+/** Folders with many files become one row, so a big install reads as a few lines. */
+function groupSteps(steps: Step[]): { folder: string | null; steps: Step[] }[] {
+  const groups: { folder: string | null; steps: Step[] }[] = [];
+  for (const s of steps) {
+    const cut = s.path.indexOf("\\");
+    const folder = cut < 0 ? null : s.path.slice(0, cut);
+    const g = folder ? groups.find((x) => x.folder === folder) : undefined;
+    if (g) g.steps.push(s);
+    else groups.push({ folder, steps: [s] });
+  }
+  return groups.flatMap((g) => (g.folder && g.steps.length > 4 ? [g] : g.steps.map((s) => ({ folder: null, steps: [s] }))));
+}
+
+function PlanGroup({ folder, steps }: { folder: string; steps: Step[] }) {
+  const counts = { add: 0, replace: 0, remove: 0 };
+  steps.forEach((s) => counts[stepKind(s)]++);
+  const kinds = (Object.keys(counts) as (keyof typeof counts)[]).filter((k) => counts[k] > 0);
+  const kind = kinds.length === 1 ? kinds[0] : "replace";
+  const said = { add: "added", replace: "replaced", remove: "removed" };
+  const summary = kinds.length === 1 ? `${steps.length} files` : kinds.map((k) => `${counts[k]} ${said[k]}`).join(", ");
+  return (
+    <li className={"plan-step plan-group " + kind}>
+      <details>
+        <summary>
+          <span className="plan-verb">{kinds.length === 1 ? STEP_VERB[kind] : "Change"}</span>
+          <span className="mono">{folder}\</span>
+          <span className="muted">{summary}</span>
+        </summary>
+        <ul className="plan-steps">
+          {steps.map((s) => (
+            <PlanStep key={s.path} step={s} label={s.path.slice(folder.length + 1)} />
+          ))}
+        </ul>
+      </details>
+    </li>
+  );
+}
+
+function PlanStep({ step, label }: { step: Step; label?: string }) {
+  const kind = stepKind(step);
   const what =
     kind === "add"
       ? step.after?.what
@@ -197,7 +237,7 @@ function PlanStep({ step }: { step: Step }) {
   return (
     <li className={"plan-step " + kind}>
       <span className="plan-verb">{STEP_VERB[kind]}</span>
-      <span className="mono">{step.path}</span>
+      <span className="mono">{label ?? step.path}</span>
       <span className="muted">{what}</span>
     </li>
   );

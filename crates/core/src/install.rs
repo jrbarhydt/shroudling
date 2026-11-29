@@ -4,16 +4,24 @@
 use crate::changes::{self, FileState, Plan, Store};
 use crate::fingerprint::{self, DllKind};
 use crate::github::{self, Release};
-use crate::scan::{self, LoadedByGame, LoaderId, ModLoader, Report, loaded_by_game};
+use crate::scan::{self, LoadedByGame, LoaderId, ModLoader, Report, Slot, loaded_by_game};
 use serde::Serialize;
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs;
 use std::io::{Cursor, Read};
 use std::path::Path;
 
 pub enum Download {
     /// The release has the DLL itself.
     Dll(&'static str),
+    /// The release has a DLL for each file name it can take: "dbghelp.dll", "dinput8.dll".
+    PerName,
     /// The release has a zip with the DLL inside.
     Zip { asset: &'static str, file: &'static str },
+    /// The release has a zip whose contents go next to enshrouded.exe. Its file name starts with this.
+    Package(&'static str),
 }
 
 pub struct Installable {
@@ -23,13 +31,31 @@ pub struct Installable {
     pub repo: &'static str,
     pub download: Download,
     pub kind: DllKind,
-    /// File names it can take next to enshrouded.exe, best first.
+    /// File names it can take next to enshrouded.exe, best first. A package takes all of them.
     pub names: &'static [&'static str],
     /// Mods it starts, so removing it can say what stops working.
     pub starts: ModLoader,
 }
 
 pub const INSTALLABLE: &[Installable] = &[
+    Installable {
+        id: LoaderId::ShroudForge,
+        name: "ShroudForge",
+        repo: "bonsaibauer/shroudforge",
+        download: Download::Package("shroudforge-"),
+        kind: DllKind::ShroudForge,
+        names: &["winmm", "dbghelp", "dinput8"],
+        starts: ModLoader::ShroudForge,
+    },
+    Installable {
+        id: LoaderId::Eml,
+        name: "EML",
+        repo: "Brabb3l/kfc-parser",
+        download: Download::PerName,
+        kind: DllKind::Eml,
+        names: &["dbghelp", "dinput8"],
+        starts: ModLoader::ShroudForge,
+    },
     Installable {
         id: LoaderId::Greeneye,
         name: "Greeneye Loader",
@@ -112,16 +138,40 @@ pub fn offers() -> Vec<Offer> {
         .collect()
 }
 
-/// Downloads the loader's DLL from a release.
-pub fn fetch(item: &Installable, release: &Release) -> Result<Vec<u8>, String> {
+/// Downloads the loader's DLL for the file name `name` from a release.
+pub fn fetch(item: &Installable, release: &Release, name: &str) -> Result<Vec<u8>, String> {
     let missing = |n: &str| format!("The latest {} release has no {n}.", item.name);
     match item.download {
-        Download::Dll(name) => github::download(release.asset(name).ok_or_else(|| missing(name))?),
+        Download::Dll(file) => github::download(release.asset(file).ok_or_else(|| missing(file))?),
+        Download::PerName => {
+            let file = format!("{name}.dll");
+            github::download(release.asset(&file).ok_or_else(|| missing(&file))?)
+        }
         Download::Zip { asset, file } => {
             let zip = github::download(release.asset(asset).ok_or_else(|| missing(asset))?)?;
             from_zip(&zip, file).map_err(|e| format!("{asset}: {e}"))
         }
+        Download::Package(_) => Err(format!("{} comes as a whole package.", item.name)),
     }
+}
+
+/// Downloads a package loader's zip from a release.
+pub fn fetch_package(item: &Installable, release: &Release) -> Result<Vec<u8>, String> {
+    let Download::Package(prefix) = item.download else {
+        return Err(format!("{} is not a package.", item.name));
+    };
+    let asset = release
+        .asset_like(prefix, ".zip")
+        .ok_or_else(|| format!("The latest {} release has no zip to download.", item.name))?;
+    github::download(asset)
+}
+
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+
+fn read_entry(entry: &mut zip::read::ZipFile<'_, Cursor<&[u8]>>) -> Result<Vec<u8>, String> {
+    let mut out = vec![];
+    entry.by_ref().take(MAX_FILE).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 /// Reads one file out of a zip, by name, wherever it sits inside.
@@ -134,28 +184,104 @@ pub fn from_zip(zip: &[u8], file: &str) -> Result<Vec<u8>, String> {
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(file)))
             .unwrap_or(false);
         if entry.is_file() && matches {
-            let mut out = vec![];
-            entry
-                .by_ref()
-                .take(64 * 1024 * 1024)
-                .read_to_end(&mut out)
-                .map_err(|e| e.to_string())?;
-            return Ok(out);
+            return read_entry(&mut entry);
         }
     }
     Err(format!("{file} is not in it."))
+}
+
+/// Every file in a zip, as (path with backslashes, bytes). Paths that could leave the folder are refused.
+pub fn unzip(zip: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip)).map_err(|e| e.to_string())?;
+    let mut out = vec![];
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        if !entry.is_file() {
+            continue;
+        }
+        let path = entry
+            .enclosed_name()
+            .ok_or("A file in the zip would land outside the game folder.")?;
+        let rel = path.to_string_lossy().replace('/', "\\");
+        out.push((rel, read_entry(&mut entry)?));
+    }
+    Ok(out)
 }
 
 fn mods_started(report: &Report, item: &Installable) -> usize {
     report.mods.iter().filter(|m| m.loader == item.starts).count()
 }
 
+fn state(store: &Store, rel: &str, bytes: &[u8], what: Option<String>) -> Result<FileState, String> {
+    Ok(FileState {
+        sha256: store.put(bytes)?,
+        size: bytes.len() as u64,
+        what: what.or_else(|| changes::describe(rel, bytes)),
+    })
+}
+
+fn slot<'a>(report: &'a Report, name: &str) -> Option<&'a Slot> {
+    report.slots.iter().find(|s| s.name.eq_ignore_ascii_case(name))
+}
+
+fn slot_kind(report: &Report, name: &str) -> Option<DllKind> {
+    slot(report, name).and_then(|s| s.info.as_ref()).map(|i| i.kind)
+}
+
+/// A free file name Ultimate ASI Loader answers to and the game loads on its own, if there is one.
+/// Names in `also_taken` count as taken.
+pub fn reliable_ual_name(report: &Report, also_taken: &[&str]) -> Option<&'static str> {
+    need(LoaderId::Ual).ok()?.names.iter().copied().find(|n| {
+        loaded_by_game(n) != LoadedByGame::Uncertain
+            && slot(report, n).is_none()
+            && !also_taken.iter().any(|t| t.eq_ignore_ascii_case(n))
+    })
+}
+
+/// Targets that move a loader from one file name to another. Its .ini comes along when it has one.
+pub fn move_targets(store: &Store, game: &Path, from: &str, to: &str) -> Result<Vec<(String, Option<FileState>)>, String> {
+    let mut targets = vec![];
+    for ext in ["dll", "ini"] {
+        let (old, new) = (format!("{from}.{ext}"), format!("{to}.{ext}"));
+        let bytes = match fs::read(game.join(&old)) {
+            Ok(b) => b,
+            Err(_) if ext == "ini" => continue,
+            Err(e) => return Err(format!("Could not read {old}: {e}")),
+        };
+        if ext == "ini" && game.join(&new).exists() {
+            continue;
+        }
+        let after = state(store, &new, &bytes, None)?;
+        targets.push((new, Some(after)));
+        targets.push((old, None));
+    }
+    Ok(targets)
+}
+
 /// Downloads the latest release and plans installing it, or updating the copy already there.
 pub fn plan_install(store: &Store, game: &Path, id: LoaderId) -> Result<Plan, String> {
     let item = need(id)?;
     let release = github::latest_release(item.repo)?;
-    let bytes = fetch(item, &release)?;
-    plan_install_bytes(store, game, &scan::scan(game), item, &release.version(), &bytes)
+    let report = scan::scan(game);
+    if let Download::Package(_) = item.download {
+        let zip = fetch_package(item, &release)?;
+        return plan_package(store, game, &report, item, &release.version(), &zip);
+    }
+    // Several copies of the same download only need it once.
+    let cache: RefCell<HashMap<String, Vec<u8>>> = RefCell::default();
+    let get = |name: &str| -> Result<Vec<u8>, String> {
+        let key = match item.download {
+            Download::PerName => name.to_lowercase(),
+            _ => String::new(),
+        };
+        if let Some(b) = cache.borrow().get(&key) {
+            return Ok(b.clone());
+        }
+        let bytes = fetch(item, &release, name)?;
+        cache.borrow_mut().insert(key, bytes.clone());
+        Ok(bytes)
+    };
+    plan_dlls(store, game, &report, item, &release.version(), &get)
 }
 
 /// Plans putting these loader bytes in place. Updates every copy already installed,
@@ -168,43 +294,78 @@ pub fn plan_install_bytes(
     version: &str,
     bytes: &[u8],
 ) -> Result<Plan, String> {
-    let info = fingerprint::inspect(bytes);
-    if info.kind != item.kind {
-        return Err(format!("The download doesn't look like {}, so it wasn't used.", item.name));
+    plan_dlls(store, game, report, item, version, &|_| Ok(bytes.to_vec()))
+}
+
+fn update_titles(item: &Installable, installed: Option<&str>, version: &str) -> (String, String) {
+    match installed {
+        Some(v) if v == version || !is_newer(version, v) => (
+            format!("Reinstall {} {version}", item.name),
+            format!("Reinstalled {} {version}", item.name),
+        ),
+        _ => (
+            format!("Update {} to {version}", item.name),
+            format!("Updated {} to {version}", item.name),
+        ),
     }
-    let after = FileState {
-        sha256: store.put(bytes)?,
-        size: bytes.len() as u64,
-        what: Some(format!("{} {version}", item.name)),
+}
+
+/// `get(name)` gives the loader's DLL for the file name `name`.
+fn plan_dlls(
+    store: &Store,
+    game: &Path,
+    report: &Report,
+    item: &Installable,
+    version: &str,
+    get: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<Plan, String> {
+    let checked = |name: &str| -> Result<FileState, String> {
+        let bytes = get(name)?;
+        if fingerprint::inspect(&bytes).kind != item.kind {
+            return Err(format!("The download doesn't look like {}, so it wasn't used.", item.name));
+        }
+        state(store, &format!("{name}.dll"), &bytes, Some(format!("{} {version}", item.name)))
     };
 
-    let copies: Vec<&scan::Slot> = report
+    let copies: Vec<&Slot> = report
         .slots
         .iter()
         .filter(|s| s.info.as_ref().is_some_and(|i| i.kind == item.kind))
         .collect();
-    let mut notes = vec![];
 
     if !copies.is_empty() {
-        let installed = copies[0].info.as_ref().and_then(|i| i.version.clone());
-        let (title, done) = match &installed {
-            Some(v) if v == version || !is_newer(version, v) => (
-                format!("Reinstall {} {version}", item.name),
-                format!("Reinstalled {} {version}", item.name),
-            ),
-            _ => (
-                format!("Update {} to {version}", item.name),
-                format!("Updated {} to {version}", item.name),
-            ),
-        };
-        let targets = copies.iter().map(|s| (s.file.clone(), Some(after.clone()))).collect();
-        return changes::plan(game, title, done, targets, notes, None);
+        let installed = copies[0].info.as_ref().and_then(|i| i.version.as_deref());
+        let (title, done) = update_titles(item, installed, version);
+        let mut targets = vec![];
+        for s in &copies {
+            targets.push((s.file.clone(), Some(checked(&s.name)?)));
+        }
+        return changes::plan(game, title, done, targets, vec![], None);
     }
 
-    let taken = |n: &str| report.slots.iter().any(|s| s.name.eq_ignore_ascii_case(n));
-    let name = item.names.iter().find(|n| !taken(n)).copied().unwrap_or(item.names[0]);
+    let sf_installed = report.loaders.iter().any(|l| l.id == LoaderId::ShroudForge && l.installed);
+    if item.id == LoaderId::Eml && sf_installed {
+        return Err(
+            "ShroudForge already loads the mods folder, so EML isn't needed. Remove ShroudForge first if you want EML on its own."
+                .into(),
+        );
+    }
+    let mut notes = vec![];
+    let name = match item.names.iter().find(|n| slot(report, n).is_none()) {
+        Some(n) => *n,
+        None if slot_kind(report, item.names[0]) == Some(DllKind::ShroudForge) => {
+            let files: Vec<String> = item.names.iter().map(|n| format!("{n}.dll")).collect();
+            return Err(format!(
+                "ShroudForge uses {}, the names {} needs. Remove ShroudForge first if you want {} on its own.",
+                files.join(" and "),
+                item.name,
+                item.name
+            ));
+        }
+        None => item.names[0],
+    };
     let file = format!("{name}.dll");
-    if let Some(s) = report.slots.iter().find(|s| s.name.eq_ignore_ascii_case(name)) {
+    if let Some(s) = slot(report, name) {
         let what = s.info.as_ref().map(|i| i.kind.label()).unwrap_or("another file");
         notes.push(format!(
             "{file} is {what} now. {} needs this name, so it takes its place.",
@@ -226,10 +387,115 @@ pub fn plan_install_bytes(
         game,
         format!("Install {} {version}", item.name),
         format!("Installed {} {version}", item.name),
-        vec![(file, Some(after))],
+        vec![(file, Some(checked(name)?))],
         notes,
         None,
     )
+}
+
+/// ShroudForge's own list of the files it installed, from shroudforge\version.json.
+fn managed_paths(game: &Path) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(game.join("shroudforge").join("version.json")) else {
+        return vec![];
+    };
+    let Ok(json) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else {
+        return vec![];
+    };
+    json.get("managedPaths")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|p| p.replace('/', "\\"))
+        .collect()
+}
+
+/// Plans putting a whole loader package (ShroudForge's zip) next to enshrouded.exe,
+/// or updating the one already there.
+pub fn plan_package(
+    store: &Store,
+    game: &Path,
+    report: &Report,
+    item: &Installable,
+    version: &str,
+    zip: &[u8],
+) -> Result<Plan, String> {
+    let files = unzip(zip).map_err(|e| format!("The {} download is damaged ({e}).", item.name))?;
+    let is_root_dll = |rel: &str| item.names.iter().any(|n| rel.eq_ignore_ascii_case(&format!("{n}.dll")));
+    let looks_right = item.names.iter().all(|n| {
+        files
+            .iter()
+            .any(|(rel, b)| rel.eq_ignore_ascii_case(&format!("{n}.dll")) && fingerprint::inspect(b).kind == item.kind)
+    });
+    if !looks_right {
+        return Err(format!("The download doesn't look like {}, so it wasn't used.", item.name));
+    }
+
+    let loader = report.loaders.iter().find(|l| l.id == item.id);
+    let installed = loader.is_some_and(|l| l.installed);
+    let mut notes = vec![];
+    let mut targets = vec![];
+
+    // Another loader on one of the names it needs: move Ultimate ASI Loader aside, replace anything else.
+    let mut moved_to: Vec<&str> = vec![];
+    for name in item.names {
+        let Some(s) = slot(report, name) else { continue };
+        let kind = s.info.as_ref().map(|i| i.kind);
+        if kind == Some(item.kind) {
+            continue;
+        }
+        // With ShroudForge installed, UAL loads under any of its names.
+        let ual_to = need(LoaderId::Ual)?.names.iter().copied().find(|n| {
+            slot(report, n).is_none() && !item.names.contains(n) && !moved_to.contains(n)
+        });
+        match (kind, ual_to) {
+            (Some(DllKind::Ual), Some(to)) => {
+                targets.extend(move_targets(store, game, name, to)?);
+                moved_to.push(to);
+                notes.push(format!(
+                    "Ultimate ASI Loader moves from {name}.dll to {to}.dll, so both keep working."
+                ));
+            }
+            _ => {
+                let what = kind.map(|k| k.label()).unwrap_or("another file");
+                notes.push(format!(
+                    "{} is {what} now. {} needs this name, so it takes its place.",
+                    s.file, item.name
+                ));
+            }
+        }
+    }
+    // The move above wrote the old name's removal; the package's file for that name must win.
+    targets.retain(|(rel, after)| !(after.is_none() && is_root_dll(rel)));
+
+    for (rel, bytes) in &files {
+        // Settings: which mods are on (extended.mod.json) and approvals (shroudforge\config). Keep the user's.
+        let lower = rel.to_lowercase();
+        let setting = lower.ends_with("extended.mod.json") || lower.starts_with("shroudforge\\config\\");
+        if setting && game.join(rel).exists() {
+            continue;
+        }
+        let what = is_root_dll(rel).then(|| format!("{} {version}", item.name));
+        targets.push((rel.clone(), Some(state(store, rel, bytes, what)?)));
+    }
+
+    // Files the installed version had that this one doesn't.
+    for old in managed_paths(game) {
+        if !files.iter().any(|(rel, _)| rel.eq_ignore_ascii_case(&old)) && !is_root_dll(&old) {
+            targets.push((old, None));
+        }
+    }
+
+    let (title, done) = if installed {
+        notes.push(format!("{}'s settings, and which mods are on, stay as they are.", item.name));
+        update_titles(item, loader.and_then(|l| l.version.as_deref()), version)
+    } else {
+        (
+            format!("Install {} {version}", item.name),
+            format!("Installed {} {version}", item.name),
+        )
+    };
+    changes::plan(game, title, done, targets, notes, None)
 }
 
 /// Plans removing every copy of a loader. Its mods stay where they are.
@@ -238,16 +504,25 @@ pub fn plan_remove(game: &Path, id: LoaderId) -> Result<Plan, String> {
 }
 
 pub fn plan_remove_from(game: &Path, report: &Report, item: &Installable) -> Result<Plan, String> {
-    let targets: Vec<(String, Option<FileState>)> = report
+    let mut targets: Vec<(String, Option<FileState>)> = report
         .slots
         .iter()
         .filter(|s| s.info.as_ref().is_some_and(|i| i.kind == item.kind))
         .map(|s| (s.file.clone(), None))
         .collect();
+    let mut notes = vec![];
+    if let Download::Package(_) = item.download {
+        let folder = item.name.to_lowercase();
+        if game.join(&folder).is_dir() {
+            targets.extend(changes::files_in(game, &folder)?.into_iter().map(|f| (f, None)));
+            notes.push(format!(
+                "Everything in the {folder} folder goes too, including its settings. It's all backed up."
+            ));
+        }
+    }
     if targets.is_empty() {
         return Err(format!("{} is not installed.", item.name));
     }
-    let mut notes = vec![];
     match mods_started(report, item) {
         0 => {}
         1 => notes.push("1 mod needs it and will stop loading. The mod stays where it is.".into()),
@@ -276,6 +551,7 @@ mod tests {
         assert!(is_newer("1.10", "1.9"));
         assert!(!is_newer("nightly", "1.0"));
         assert!(!is_newer("1.0", "1.7.9 (build 42095151546)"));
+        assert!(is_newer("1.8.0 (build 1)", "1.7.9 (build 42095151546)"));
     }
 
     #[test]
@@ -295,5 +571,7 @@ mod tests {
         let zip = buf.into_inner();
         assert_eq!(from_zip(&zip, "DINPUT8.dll").unwrap(), b"loader bytes");
         assert!(from_zip(&zip, "winmm.dll").is_err());
+        let all = unzip(&zip).unwrap();
+        assert_eq!(all[1].0, "x64\\dinput8.dll");
     }
 }

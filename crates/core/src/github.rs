@@ -5,7 +5,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 /// Downloads bigger than this are refused.
-const MAX_DOWNLOAD: u64 = 64 * 1024 * 1024;
+const MAX_DOWNLOAD: u64 = 128 * 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Release {
@@ -25,8 +25,21 @@ pub struct Asset {
 
 impl Release {
     /// The tag without a leading "v": "v1.2.4" gives "1.2.4".
+    /// ShroudForge's "v1.7.9-build.42095151546" gives "1.7.9 (build 42095151546)", as its version.json says.
     pub fn version(&self) -> String {
-        self.tag_name.trim_start_matches(['v', 'V']).to_string()
+        let v = self.tag_name.trim_start_matches(['v', 'V']);
+        match v.split_once("-build.") {
+            Some((v, build)) => format!("{v} (build {build})"),
+            None => v.to_string(),
+        }
+    }
+
+    /// The first file whose name starts with `prefix` and ends with `suffix`.
+    pub fn asset_like(&self, prefix: &str, suffix: &str) -> Option<&Asset> {
+        self.assets.iter().find(|a| {
+            let n = a.name.to_lowercase();
+            n.starts_with(prefix) && n.ends_with(suffix)
+        })
     }
 
     pub fn asset(&self, name: &str) -> Option<&Asset> {
@@ -36,7 +49,7 @@ impl Release {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_global(Some(Duration::from_secs(600)))
         .user_agent("Shroudling")
         .build()
         .into()

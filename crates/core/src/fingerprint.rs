@@ -112,7 +112,7 @@ pub fn inspect(bytes: &[u8]) -> DllInfo {
 
     let kind = if product_is("Greeneye Loader") || has_wide(bytes, "Greeneye Loader") {
         DllKind::Greeneye
-    } else if product_is("Ultimate-ASI-Loader") || product_is("Ultimate ASI Loader") {
+    } else if product_is("Ultimate-ASI-Loader") || product_is("Ultimate ASI Loader") || has_wide(bytes, "Ultimate-ASI-Loader") {
         DllKind::Ual
     } else if has(bytes, "ENSHROUDED_VORTEX_CHAIN_HOST") {
         DllKind::VortexChainHost
